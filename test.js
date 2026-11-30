@@ -15555,6 +15555,131 @@ test('[REGRESSION] the class picker lists FILE classes too — grouped, after th
   domEl._fmtLoad();
 });
 
+// Asked 2026-11-30: Tools in the CLASS picker — BITMAP lists the bits of a
+// pasted map, EMV TLV splits pasted BER triples and names each EMV tag.
+test('[REGRESSION] tools: BITMAP and EMV TLV sit in the class picker and parse pasted bytes with no DDL', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  const sel = { dataset: {}, style: {}, title: '', value: '', innerHTML: '', disabled: false,
+                classList: { add() {}, remove() {}, toggle() {} } };
+  elStubs.specForceSelect = sel;
+  elStubs.msgInput = { value: 'PASTED' };
+  const _ov = S.specOverride, _po = S.parseOverride, _fmt = S.inputFormat, _parsed = S.isParsed;
+  S.specOverride = null; S.parseOverride = null; S.inputFormat = 'hex'; S.isParsed = false;
+  // Earlier tests stub the class resolver; a Tool is resolved by the real one.
+  const _stub = run('window._fmtSpecFor');
+  run('window._fmtSpecFor = window.__realSpecFor');
+  try {
+    // A class that shares a Tool's label: the Tool must never arm it, nor it the Tool.
+    domEl._fmtSave([{ name: 'BM', label: 'BITMAP', vol: 'BASE', recognizers: [{ type: 'regex', pattern: '.' }] }]);
+    domEl._fmtLoad();
+    sandbox._syncSpecForceSelect();
+    assert.ok(/optgroup label="Tools"><option value="tool:BITMAP">BITMAP<\/option><option value="tool:EMV TLV">EMV TLV<\/option><\/optgroup>/.test(sel.innerHTML),
+      'the Tools group is not offered with both tools');
+    assert.ok(sel.innerHTML.indexOf('label="Messages"') < sel.innerHTML.indexOf('label="Tools"'), 'Tools do not come after the classes');
+    sel.value = 'tool:BITMAP';
+    run('onSpecForceChange()');
+    deepEq(JSON.parse(run('JSON.stringify(S.specOverride)')), { label: 'BITMAP', tool: true }, 'picking the Tool does not arm it as a Tool');
+    eq(sel.value, 'tool:BITMAP', 'the picker does not show the armed Tool');
+    let w = sandbox.detectMsgType('ANYTHING', {});
+    eq(w && w.kind, 'tool', 'the armed Tool does not win detection as a Tool');
+    S.specOverride = { label: 'BITMAP' };
+    w = sandbox.detectMsgType('ANYTHING', {});
+    eq(w && w.kind, null, 'the class sharing the label is taken for the Tool');
+
+    const hx = h => h.replace(/\s+/g, '').match(/../g).map(x => parseInt(x, 16));
+    const verdict = (label, hex) => {
+      sandbox.__w = { type: label, label, kind: 'tool', vol: 'BASE' }; sandbox.__b = hx(hex);
+      return JSON.parse(run(`JSON.stringify((() => { const v = _parseVerdict(__w, __b, { format: 'hex', rawBytes: __b });
+        return { kind: v.kind, fields: (v.fields || []).map(f => ({ id: f.id, value: f.value, shown: f.displayValue, d: f.description, e: f.error, bits: f.bitSet ? [...f.bitSet] : null })) }; })())`));
+    };
+    // BITMAP: every byte one map, the bits that are on — numbers only.
+    let v = verdict('BITMAP', '8220000080000000 0400000000000000');
+    eq(v.kind, 'parsed', 'BITMAP does not parse without a DDL');
+    deepEq(v.fields[0].bits, [1, 7, 11, 33, 70], 'BITMAP does not find the bits that are on');
+    assert.ok(/1, 7, 11, 33, 70/.test(String(v.fields[0].shown)), `BITMAP does not list the bit numbers: ${v.fields[0].shown}`);
+    v = verdict('BITMAP', '8220000080000000');
+    deepEq(v.fields[0].bits, [1, 7, 11, 33], 'an 8-byte BITMAP is not read as 8 bytes');
+    // EMV TLV: each triple, its tag named, its value as hex.
+    v = verdict('EMV TLV', '9F03022020 9F2608A1B2C3D4E5F60718 9F25021234 9F7701FF');
+    eq(v.kind, 'parsed', 'EMV TLV does not parse without a DDL');
+    deepEq(v.fields.map(f => [f.id, f.value]),
+      [['TLV.9F03', '2020'], ['TLV.9F26', 'A1B2C3D4E5F60718'], ['TLV.9F25', '1234'], ['TLV.9F77', 'FF']], 'EMV TLV rows or hex values');
+    eq(v.fields[1].d, 'TLV tag 9F26 (Application Cryptogram)', 'an EMV tag is not named');
+    eq(v.fields[3].d, 'TLV tag 9F77', 'a tag the dictionary lacks is given a name');
+  } finally {
+    sandbox.window._fmtSpecFor = _stub;
+    delete elStubs.specForceSelect; delete elStubs.msgInput;
+    S.specOverride = _ov; S.parseOverride = _po; S.inputFormat = _fmt; S.isParsed = _parsed;
+    storage.removeItem('up_format_specs');
+    domEl._fmtLoad();
+  }
+});
+
+// EMV names reach every BER read-tlv, not only the Tool — a class's DE 55 too.
+test('[REGRESSION] read-tlv: an unmapped BER tag is named from the EMV dictionary; a fixed-length TLV is not', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  const rows = (ps, hex) => {
+    sandbox.__b = hex.replace(/\s+/g, '').match(/../g).map(x => parseInt(x, 16)); sandbox.__ps = ps;
+    return JSON.parse(run(`JSON.stringify(_meParseFileWithSpec({ name: 'T', label: 'T', parse_spec_binary: __ps }, __b, { format: 'hex', rawBytes: __b }).fields.map(f => f.description))`));
+  };
+  deepEq(rows([{ 'read-tlv': { ber: true, unknown: 'emit' } }], '9F3602001E 95050000008000 9F7701FF'),
+    ['TLV tag 9F36 (Application Transaction Counter (ATC))', 'TLV tag 95 (Terminal Verification Results)', 'TLV tag 9F77'],
+    'unmapped BER tags are not named');
+  const fixed = rows([{ 'read-tlv': { tag_length: 2, length_length: 1, unknown: 'emit', tags: {} } }], '9F2602AB CD');
+  assert.ok(fixed.every(d => !/Application Cryptogram/.test(d || '')), `a fixed-length TLV tag is named as EMV: ${JSON.stringify(fixed)}`);
+  // The plain fixed-length path: the tag alone — its length is the SIZE column.
+  sandbox.__b = [0x41, 0x42, 0x30, 0x32, 0x58, 0x59]; // "AB" "02" "XY"
+  const plain = JSON.parse(run(`JSON.stringify(_meParseFileWithSpec({ name: 'T', label: 'T', parse_spec_binary: [
+    { 'read-fixed': { length: 6, as: 'BUF' } }, { 'read-tlv': { field: 'BUF', tag_length: 2, length_length: 2, encoding: 'ascii' } }] },
+    __b, { format: 'hex', rawBytes: __b }).fields.map(f => [f.id, f.description]))`));
+  deepEq(plain[1], ['BUF.AB', 'TLV tag AB'], 'a fixed-length TLV row still says its length in the description');
+});
+
+// Asked 2026-11-30: Settings → EMV Tags lists every tag and its name; the user
+// adds a tag the built-in list lacks, or renames a built-in one, and the parse
+// shows it. P.emvTags holds only the user's entries.
+test('[REGRESSION] settings: EMV tags — added and renamed by the user, shown by the parse, reset by removing', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  const keep = run('JSON.stringify(P.emvTags || null)');
+  const ins = { emvNewTag: { value: '' }, emvNewName: { value: '' } };
+  Object.assign(elStubs, ins);
+  const add = (t, n) => { ins.emvNewTag.value = t; ins.emvNewName.value = n; run('emvTagAdd()'); };
+  const own = () => JSON.parse(run('JSON.stringify(P.emvTags || {})'));
+  const desc = hex => {
+    sandbox.__b = hex.match(/../g).map(x => parseInt(x, 16));
+    return JSON.parse(run(`JSON.stringify(_meParseFileWithSpec({ name: 'T', label: 'T', parse_spec_binary: [{ 'read-tlv': { ber: true } }] }, __b, { format: 'hex', rawBytes: __b }).fields.map(f => f.description))`));
+  };
+  try {
+    run('P.emvTags = {}');
+    add('9f 77', 'My Scheme Tag');
+    deepEq(own(), { '9F77': 'My Scheme Tag' }, 'a new tag is not added, upper-cased');
+    add('9F7', 'Bad');  add('9F78', '  ');
+    deepEq(own(), { '9F77': 'My Scheme Tag' }, 'an odd-length tag or an empty name is taken');
+    eq(ins.emvNewTag.value, '9F78', 'a refused add clears what was typed');
+    run(`emvTagRename('9F26', 'Cryptogram (ARQC)')`);
+    deepEq(desc('9F7701FF9F260211223344'.slice(0, 18)), ['TLV tag 9F77 (My Scheme Tag)', 'TLV tag 9F26 (Cryptogram (ARQC))'],
+      'the parse does not show the user\'s names');
+    const rows = JSON.parse(run('JSON.stringify(_emvTagRows().filter(r => ["9F77", "9F26", "9F36"].includes(r.tag)))'));
+    deepEq(rows.map(r => [r.tag, r.src]), [['9F26', 'renamed'], ['9F36', 'built-in'], ['9F77', 'yours']], 'the list does not say whose each name is');
+    // Back to the built-in name: by ↺, by emptying it, or by typing the same name.
+    run(`emvTagReset('9F26')`);
+    eq(own()['9F26'], undefined, 'reset leaves the renamed built-in in P.emvTags');
+    run(`emvTagRename('9F26', 'X')`); run(`emvTagRename('9F26', '')`);
+    eq(own()['9F26'], undefined, 'emptying a built-in name does not bring its own back');
+    run(`emvTagRename('9F26', 'Application Cryptogram')`);
+    eq(own()['9F26'], undefined, 'the built-in name typed again is stored as an entry');
+    // One of yours: emptied it keeps its name; ✕ removes it.
+    run(`emvTagRename('9F77', '')`);
+    eq(own()['9F77'], 'My Scheme Tag', 'emptying a tag of yours loses it');
+    run(`emvTagReset('9F77')`);
+    deepEq(own(), {}, '✕ does not remove a tag of yours');
+    deepEq(desc('9F7701FF'), ['TLV tag 9F77'], 'a removed tag is still named');
+  } finally {
+    run(`P.emvTags = ${keep} || undefined`);
+    for (const k of Object.keys(ins)) delete elStubs[k];
+  }
+});
+
 test('every destructive action asks the same way', () => {
   // The DDL tree asked for YES; the Class Editor asked for DELETE. Same gesture,
   // two words, and they differed on the verb (delete vs remove) and on whether

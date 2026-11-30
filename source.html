@@ -2843,6 +2843,24 @@ td.c-err  { color: var(--accent2); }
   margin-bottom: 10px; gap: 8px;
 }
 .settings-row:last-child { margin-bottom: 0; }
+/* Settings → EMV Tags: the names BER tags show. The list scrolls on its own so
+   the section keeps one height while it grows. */
+.emv-in { height: var(--ctl-h); box-sizing: border-box; min-width: 0;
+  background: var(--bg-input); border: var(--bw-ctl) solid var(--border); color: var(--text);
+  font-family: var(--font-mono); font-size: var(--sz-mono); padding: 0 6px;
+  border-radius: var(--r-sm); outline: none; }
+.emv-in:focus { border-color: var(--accent); }
+.emv-in.emv-tag { flex: 0 0 calc(var(--sz-mono) * 6); text-transform: uppercase; }
+.emv-in.emv-name { flex: 1 1 auto; }
+.emv-list { max-height: 320px; overflow-y: auto; border: var(--bw-ctl) solid var(--border); border-radius: var(--r-sm); }
+.emv-row { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border-bottom: var(--bw) solid var(--border); }
+.emv-row:last-child { border-bottom: none; }
+.emv-row code { flex: 0 0 calc(var(--sz-mono) * 4); font-size: var(--sz-mono); }
+.emv-row .emv-in { border-color: transparent; background: transparent; }
+.emv-row .emv-in:hover, .emv-row .emv-in:focus { border-color: var(--border); background: var(--bg-input); }
+.emv-src { flex: 0 0 auto; font-size: 10px; color: var(--text-dim); }
+.emv-row.own .emv-src { color: var(--accent); }
+.emv-act { flex: 0 0 22px; padding: 0 !important; height: 20px; }
 .settings-lbl { font-size: var(--sz-mono); color: var(--text); }
 /* A sunken track with a raised active segment — the active option looks
    lifted out of the group rather than painted over it. */
@@ -11801,9 +11819,24 @@ function parseMessage(bytes, defs, rawBytes) {
   // user has already decided, so a failing recognizer must not veto them.
   // Session-only, and it never touches recognizers or list order, so other
   // messages keep detecting exactly as before.
+  // TOOLS — built-in entries of the CLASS picker, not classes: no DDL, nothing
+  // stored, not in the Class Editor or an export. Each reads the pasted bytes
+  // with one block the app already has. kind 'tool' is how the pipeline knows
+  // one: _fmtSpecFor resolves it here and _meParseWithChosenBinding runs it
+  // without a binding (_toolRun). Asked 2026-11-30.
+  const _TOOL_SPECS = [
+    { name: 'BITMAP', label: 'BITMAP', kind: 'tool', tool: 'bitmap', vol: 'BASE', color: '#8b949e',
+      parse_spec_binary: [{ 'read-bitmap': { field: 'BITMAP' } }] },
+    { name: 'EMV', label: 'EMV TLV', kind: 'tool', tool: 'emv', vol: 'BASE', color: '#8b949e',
+      parse_spec_binary: [{ 'read-tlv': { ber: true } }] },
+  ].map(_compileSpec);
+  const _toolSpec = label => _TOOL_SPECS.find(t => t.label === label) || null;
+  window._fmtToolLabels = () => _TOOL_SPECS.map(t => t.label);
+
   function _specOverrideSpec() {
     const o = typeof S !== 'undefined' && S.specOverride;
     if (!o) return null;
+    if (o.tool) return _toolSpec(o.label);
     const hit = _fmtSpecs.find(s => (s.label || s.name) === o.label);
     if (!hit) { S.specOverride = null; return null; }   // renamed or deleted
     return hit;
@@ -11921,6 +11954,7 @@ function parseMessage(bytes, defs, rawBytes) {
   // when a class is created. Matching on it here rather than restating it means
   // there is one definition of "the same class" instead of two that can drift.
   window._fmtSpecFor = (name, label, kind) => {
+    if (kind === 'tool') return _toolSpec(label);
     const pool = kind === 'file' ? _fmtSpecs.filter(s => s.kind === 'file') : _fmtSpecs;
     const nm = String(name || '').toUpperCase();
     if (label && typeof _specKey === 'function') {
@@ -20201,6 +20235,10 @@ function _syncSpecForceSelect() {
   const sel = document.getElementById('specForceSelect');
   if (!sel || typeof _fmtGetData !== 'function') return;
   const armed = (S.specOverride && S.specOverride.label) || '';
+  // A Tool's option value carries a prefix, so a class that happens to share a
+  // Tool's label is never armed in its place.
+  const armedVal = armed && S.specOverride.tool ? `tool:${armed}` : armed;
+  const _tools = typeof window._fmtToolLabels === 'function' ? window._fmtToolLabels() : [];
   // Messages first, then FILES \u2014 grouped, because the two are chosen for
   // different reasons and a flat list would not say which is which.
   //
@@ -20224,25 +20262,27 @@ function _syncSpecForceSelect() {
   const labels = [..._msgs, ..._files];
   // An armed label that no longer exists still lists itself, or the select would
   // silently read AUTO while _fmtDetect is still forcing it.
-  const _missing = armed && !labels.includes(armed) ? armed + '  (missing)' : '';
+  const _missing = armed && !S.specOverride.tool && !labels.includes(armed) ? armed + '  (missing)' : '';
   if (_missing) labels.push(_missing);
   // Which GROUP a label sits in is part of what gets drawn, so it is part of the
   // cache key too \u2014 moving a class between the Messages and Files lists changes
   // the markup without changing a single label.
-  const want = ['', ..._msgs, '', ..._files, '', _missing].map(l => `${l}\u0000`).join('|');
+  const want = ['', ..._msgs, '', ..._files, '', ..._tools, '', _missing].map(l => `${l}\u0000`).join('|');
   if (sel.dataset.built !== want) {
     const _opt = l => `<option value="${esc(l)}">${esc(l)}</option>`;
     const _grp = (name, list) => list.length
       ? `<optgroup label="${name}">${list.map(_opt).join('')}</optgroup>` : '';
     sel.innerHTML = '<option value="">CLASS: AUTO</option>'
-      + (_files.length ? _grp('Messages', _msgs) + _grp('Files', _files)
+      + (_files.length || _tools.length ? _grp('Messages', _msgs) + _grp('Files', _files)
                        : _msgs.map(_opt).join(''))
+      // Tools are not classes: built in, read the pasted bytes with no DDL.
+      + (_tools.length ? `<optgroup label="Tools">${_tools.map(l => `<option value="tool:${esc(l)}">${esc(l)}</option>`).join('')}</optgroup>` : '')
       // VALUE is the armed label itself, so sel.value = armed finds it and
       // picking it again re-arms the same label instead of "X  (missing)".
       + (_missing ? `<option value="${esc(armed)}">${esc(_missing)}</option>` : '');
     sel.dataset.built = want;
   }
-  sel.value = armed;
+  sel.value = armedVal;
   sel.classList.toggle('fmt-forced', !!armed);
   // A DDL override parses straight off the DDL — detection does not run at all,
   // so a class picked here could not be acted on. Read from S.parseOverride
@@ -20273,7 +20313,8 @@ function _syncSpecForceSelect() {
   // the message on screen, and overwriting it would be a forecast sitting on top
   // of a fact. Requested 2026-08-25.
   if (typeof _setResTypeBadge === 'function' && !S.isParsed) {
-    const hit = armed ? specs.find(x => (x.label || x.name) === armed) : null;
+    const hit = !armed ? null : S.specOverride.tool ? window._fmtSpecFor(null, armed, 'tool')
+      : specs.find(x => (x.label || x.name) === armed);
     _setResTypeBadge(hit ? _btypeHtml(hit.name || hit.type || armed, hit.color) : '');
   }
   sel.title = ddlArmed
@@ -20297,8 +20338,10 @@ function _meSidebarRefreshIfOpen() {
 
 function onSpecForceChange() {
   const sel = document.getElementById('specForceSelect');
-  const label = sel.value || null;
-  S.specOverride = label ? { label } : null;
+  const v = sel.value || '';
+  const tool = v.startsWith('tool:');
+  const label = (tool ? v.slice(5) : v) || null;
+  S.specOverride = label ? (tool ? { label, tool: true } : { label }) : null;
   // Arming this and a DDL override at once would be two answers to one question.
   // The entity is the more specific of the two, so it wins and the other is
   // cleared — out loud, the same way toggleSpecOverride says it.
@@ -23782,7 +23825,7 @@ function initTreePaneResizer() {
 // ============================================================
 // APP INFO
 // ============================================================
-const APP_VERSION  = '1.73.0.0';
+const APP_VERSION  = '1.74.0.0';
 const FEEDBACK_EMAIL = 'ddl-parser@gu2.dev';
 
 function openFeedbackMail(type) {
@@ -24773,6 +24816,70 @@ function setPanelDefault(panelId, state) {
   syncPanelSettingsUI();
 }
 
+// ── Settings → EMV Tags ─────────────────────────────────────────────────────
+// Every tag with the name it shows: the built-in list with the user's entries
+// laid over it. P.emvTags keeps only what the user wrote — a tag they added, or
+// their name for a built-in one — so removing the entry is also the reset.
+// Asked 2026-11-30, so a tag like 9F77 that the built-in list lacks can be named.
+function _emvTagRows() {
+  const own = P.emvTags || {};
+  const tags = new Set([...Object.keys(_EMV_TAG_NAMES), ...Object.keys(own)]);
+  return [...tags].sort().map(tag => ({
+    tag, name: _emvTagName(tag),
+    src: !own[tag] ? 'built-in' : _EMV_TAG_NAMES[tag] ? 'renamed' : 'yours',
+  }));
+}
+function _emvRender() {
+  const box = document.getElementById('emvList');
+  if (!box) return;
+  const q = (document.getElementById('emvFilter')?.value || '').trim().toLowerCase();
+  const rows = _emvTagRows().filter(r => !q || r.tag.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
+  box.innerHTML = rows.map(r => `<div class="emv-row${r.src === 'built-in' ? '' : ' own'}">`
+    + `<code>${_escHtml(r.tag)}</code>`
+    + `<input class="emv-in emv-name" value="${_escHtml(r.name)}" spellcheck="false" autocomplete="off" `
+    + `onchange="emvTagRename('${r.tag}', this.value)" title="${_escHtml(r.name)} — click to change the name this tag shows">`
+    + `<span class="emv-src">${r.src}</span>`
+    + (r.src === 'built-in' ? '<span class="emv-act"></span>'
+      : `<button class="btn emv-act" onclick="emvTagReset('${r.tag}')" title="${r.src === 'renamed'
+          ? `Back to the built-in name, ${_escHtml(_EMV_TAG_NAMES[r.tag])}` : 'Remove this tag'}">${r.src === 'renamed' ? '↺' : '✕'}</button>`)
+    + '</div>').join('') || '<div class="emv-row"><span class="emv-src">No tag matches.</span></div>';
+}
+// A tag is 1 to 4 bytes of hex, as BER writes it: "9F77", "5F2A", "82".
+function _emvTagKey(t) {
+  const k = String(t || '').replace(/\s+/g, '').toUpperCase();
+  return /^([0-9A-F]{2}){1,4}$/.test(k) ? k : null;
+}
+function _emvTagSet(tag, name) {
+  const all = { ...(P.emvTags || {}) };
+  if (!name || name === _EMV_TAG_NAMES[tag]) delete all[tag]; else all[tag] = name;
+  P.emvTags = all;
+  savePrefs();
+}
+function emvTagAdd() {
+  const tEl = document.getElementById('emvNewTag'), nEl = document.getElementById('emvNewName');
+  const tag = _emvTagKey(tEl?.value), name = String(nEl?.value || '').trim();
+  if (!tag) { flash('A tag is 1 to 4 bytes of hex — e.g. 9F77', 'warn'); return; }
+  if (!name) { flash(`Give ${tag} a name`, 'warn'); return; }
+  const had = _emvTagName(tag);
+  _emvTagSet(tag, name);
+  if (tEl) tEl.value = '';
+  if (nEl) nEl.value = '';
+  _emvRender();
+  flash(had ? `${tag} renamed to "${name}"` : `${tag} added as "${name}"`);
+}
+function emvTagRename(tag, value) {
+  const name = String(value || '').trim();
+  // An emptied name: a built-in tag goes back to its own; one of yours keeps the
+  // name it had, since a tag with no name is just an unlisted tag.
+  if (!name && !_EMV_TAG_NAMES[tag]) { flash(`${tag} keeps its name — use ✕ to remove it`, 'warn'); _emvRender(); return; }
+  _emvTagSet(tag, name);
+  _emvRender();
+}
+function emvTagReset(tag) {
+  _emvTagSet(tag, '');
+  _emvRender();
+}
+
 function toggleSettingsSection(titleEl) {
   const body = titleEl.nextElementSibling;
   const btn  = titleEl.querySelector('.stitle-toggle');
@@ -25102,7 +25209,7 @@ const _TUT_STEPS = [
   {
     target: '#msgPanel', prefer: 'left',
     title: 'Data Input',
-    body: 'Paste or drop a message here, then press \u25b6 Parse. The format is auto-detected (ASCII, HEX, HEXASCII, EBCDIC, NETARD, FUP COPY).\n\nINPUT: AUTO forces a format; CLASS: AUTO parses every message as one class. Line Width appears for NETARD, ASCII and dump input \u2014 set it to the width of your capture.\n\nEverything you paste is one message; a NETARD or FUP COPY capture holds many.',
+    body: 'Paste or drop a message here, then press \u25b6 Parse. The format is auto-detected (ASCII, HEX, HEXASCII, EBCDIC, NETARD, FUP COPY).\n\nINPUT: AUTO forces a format; CLASS: AUTO parses every message as one class, and its Tools read a pasted bitmap (BITMAP) or EMV tags (EMV TLV) with no DDL. Line Width appears for NETARD, ASCII and dump input \u2014 set it to the width of your capture.\n\nEverything you paste is one message; a NETARD or FUP COPY capture holds many.',
   },
   {
     target: '#resPanel', prefer: 'right',
@@ -28852,7 +28959,7 @@ const _PS_HELP = {
       ]],
       ['unknown', '"emit" | "skip" | "error"', false, [
         'What to do with a tag <code>tags</code> does not mention — which, with no <code>tags</code> at all, means <b>every</b> tag.',
-        ['<code>emit</code>',  'Show it as an invented <code>&lt;buffer&gt;.&lt;tag&gt;</code> row. The default — nothing disappears silently.'],
+        ['<code>emit</code>',  'Show it as an invented <code>&lt;buffer&gt;.&lt;tag&gt;</code> row. The default — nothing disappears silently. With <code>ber</code>, an EMV tag is named in the row: <i>TLV tag 9F26 (Application Cryptogram)</i> — its length is the SIZE column. The names are in Settings → EMV Tags.'],
         ['<code>skip</code>',  'Consume it and move on. The bytes are still crossed; the triple just never appears.'],
         ['<code>error</code>', 'Flag it, for a buffer whose tag set is supposed to be closed.'],
       ]],
@@ -42734,7 +42841,7 @@ function _meExecReadTLV(attrs, ctx) {
     p += L;
     const row = {
       id: `${attrs.field}.${tag}`,
-      description: `TLV tag ${tag} · length ${L}`,
+      description: `TLV tag ${tag}`,
       valueLength: L,
       value:  _meBytesToStr(valBytes),
       rawHex: _meBytesToHex(valBytes),
@@ -42862,6 +42969,83 @@ function _meTlvLenSpec(attrs, ctx) {
   if (!Number.isFinite(nBytes) || nBytes <= 0)
     return { error: 'read-tlv "len" needs a field with a declared size, or a byte count' };
   return { id: id || null, def, bytes: nBytes, type: type || null, count: count || null };
+}
+
+// EMV tag names (EMV Book 3 Annex A, plus the tags the card schemes add that a
+// DE 55 commonly carries), so a BER tag no spec maps still says what it is:
+// "TLV tag 9F26 (Application Cryptogram)". Only BER tags are looked up — a
+// fixed-length TLV is not EMV and its tags mean something else. Asked 2026-11-30.
+const _EMV_TAG_NAMES = {
+  '42': 'Issuer Identification Number', '4F': 'Application Identifier (AID) — card',
+  '50': 'Application Label', '57': 'Track 2 Equivalent Data',
+  '5A': 'Application PAN', '5F20': 'Cardholder Name',
+  '5F24': 'Application Expiration Date', '5F25': 'Application Effective Date',
+  '5F28': 'Issuer Country Code', '5F2A': 'Transaction Currency Code',
+  '5F2D': 'Language Preference', '5F30': 'Service Code',
+  '5F34': 'Application PAN Sequence Number', '5F36': 'Transaction Currency Exponent',
+  '5F50': 'Issuer URL', '5F53': 'IBAN', '5F54': 'Bank Identifier Code (BIC)',
+  '5F55': 'Issuer Country Code (alpha2)', '5F56': 'Issuer Country Code (alpha3)',
+  '61': 'Application Template', '6F': 'File Control Information (FCI) Template',
+  '70': 'READ RECORD Response Message Template', '71': 'Issuer Script Template 1',
+  '72': 'Issuer Script Template 2', '73': 'Directory Discretionary Template',
+  '77': 'Response Message Template Format 2', '80': 'Response Message Template Format 1',
+  '81': 'Amount, Authorised (Binary)', '82': 'Application Interchange Profile',
+  '83': 'Command Template', '84': 'Dedicated File (DF) Name',
+  '86': 'Issuer Script Command', '87': 'Application Priority Indicator',
+  '88': 'Short File Identifier (SFI)', '89': 'Authorisation Code',
+  '8A': 'Authorisation Response Code', '8C': 'CDOL1', '8D': 'CDOL2',
+  '8E': 'Cardholder Verification Method (CVM) List',
+  '8F': 'Certification Authority Public Key Index', '90': 'Issuer Public Key Certificate',
+  '91': 'Issuer Authentication Data', '92': 'Issuer Public Key Remainder',
+  '93': 'Signed Static Application Data', '94': 'Application File Locator (AFL)',
+  '95': 'Terminal Verification Results', '97': 'Transaction Certificate DOL (TDOL)',
+  '98': 'Transaction Certificate (TC) Hash Value', '99': 'Transaction PIN Data',
+  '9A': 'Transaction Date', '9B': 'Transaction Status Information',
+  '9C': 'Transaction Type', '9D': 'Directory Definition File (DDF) Name',
+  '9F01': 'Acquirer Identifier', '9F02': 'Amount, Authorised (Numeric)',
+  '9F03': 'Amount, Other (Numeric)', '9F04': 'Amount, Other (Binary)',
+  '9F05': 'Application Discretionary Data', '9F06': 'Application Identifier (AID) — terminal',
+  '9F07': 'Application Usage Control', '9F08': 'Application Version Number — card',
+  '9F09': 'Application Version Number — terminal', '9F0B': 'Cardholder Name Extended',
+  '9F0D': 'Issuer Action Code — Default', '9F0E': 'Issuer Action Code — Denial',
+  '9F0F': 'Issuer Action Code — Online', '9F10': 'Issuer Application Data',
+  '9F11': 'Issuer Code Table Index', '9F12': 'Application Preferred Name',
+  '9F13': 'Last Online ATC Register', '9F14': 'Lower Consecutive Offline Limit',
+  '9F15': 'Merchant Category Code', '9F16': 'Merchant Identifier',
+  '9F17': 'PIN Try Counter', '9F18': 'Issuer Script Identifier',
+  '9F19': 'Token Requestor ID', '9F1A': 'Terminal Country Code',
+  '9F1B': 'Terminal Floor Limit', '9F1C': 'Terminal Identification',
+  '9F1D': 'Terminal Risk Management Data', '9F1E': 'Interface Device (IFD) Serial Number',
+  '9F1F': 'Track 1 Discretionary Data', '9F20': 'Track 2 Discretionary Data',
+  '9F21': 'Transaction Time', '9F22': 'Certification Authority Public Key Index — terminal',
+  '9F23': 'Upper Consecutive Offline Limit', '9F24': 'Payment Account Reference (PAR)',
+  '9F25': 'Last 4 Digits of PAN', '9F26': 'Application Cryptogram',
+  '9F27': 'Cryptogram Information Data', '9F2D': 'ICC PIN Encipherment Public Key Certificate',
+  '9F2E': 'ICC PIN Encipherment Public Key Exponent', '9F2F': 'ICC PIN Encipherment Public Key Remainder',
+  '9F32': 'Issuer Public Key Exponent', '9F33': 'Terminal Capabilities',
+  '9F34': 'Cardholder Verification Method (CVM) Results', '9F35': 'Terminal Type',
+  '9F36': 'Application Transaction Counter (ATC)', '9F37': 'Unpredictable Number',
+  '9F38': 'Processing Options DOL (PDOL)', '9F39': 'POS Entry Mode',
+  '9F3A': 'Amount, Reference Currency', '9F3B': 'Application Reference Currency',
+  '9F3C': 'Transaction Reference Currency Code', '9F3D': 'Transaction Reference Currency Exponent',
+  '9F40': 'Additional Terminal Capabilities', '9F41': 'Transaction Sequence Counter',
+  '9F42': 'Application Currency Code', '9F43': 'Application Reference Currency Exponent',
+  '9F44': 'Application Currency Exponent', '9F45': 'Data Authentication Code',
+  '9F46': 'ICC Public Key Certificate', '9F47': 'ICC Public Key Exponent',
+  '9F48': 'ICC Public Key Remainder', '9F49': 'Dynamic Data Authentication DOL (DDOL)',
+  '9F4A': 'Static Data Authentication Tag List', '9F4B': 'Signed Dynamic Application Data',
+  '9F4C': 'ICC Dynamic Number', '9F4D': 'Log Entry', '9F4E': 'Merchant Name and Location',
+  '9F4F': 'Log Format', '9F53': 'Transaction Category Code', '9F5B': 'Issuer Script Results',
+  '9F66': 'Terminal Transaction Qualifiers (TTQ)', '9F6C': 'Card Transaction Qualifiers (CTQ)',
+  '9F6E': 'Form Factor Indicator / Third Party Data', '9F7C': 'Customer Exclusive Data',
+  'A5': 'FCI Proprietary Template', 'BF0C': 'FCI Issuer Discretionary Data',
+};
+// The name a tag shows: the user's, from Settings → EMV Tags, else the built-in
+// one. P.emvTags holds only what the user wrote — a tag they added, or another
+// name for a built-in one — so deleting an entry there is also the reset.
+function _emvTagName(tag) {
+  const own = typeof P !== 'undefined' && P.emvTags && P.emvTags[tag];
+  return own || _EMV_TAG_NAMES[tag] || '';
 }
 
 function _meExecReadTLVMapped(attrs, ctx) {
@@ -43021,7 +43205,7 @@ function _meExecReadTLVMapped(attrs, ctx) {
         // way from one row to the next. The value column still shows the data;
         // the tag and its length are named in the description.
         emit(`${attrs.field || ctx._deScope || 'TLV'}.${tagKey}`, valBytes, tagAt,
-             { description: `TLV tag ${tagKey} · length ${l.len}` },
+             { description: `TLV tag ${tagKey}${ber && _emvTagName(tagKey) ? ` (${_emvTagName(tagKey)})` : ''}` },
              (l.next + l.len) - tagAt);
       }
       p = l.next + l.len;
@@ -43568,6 +43752,7 @@ function _meSpecNeedsBinding(winner) {
 function _meParseWithChosenBinding(winner, chosen, bytes, opts) {
   const spec = _meWinningSpec(winner);
   if (!spec) return null;
+  if (spec.kind === 'tool') return _toolRun(spec, bytes, opts);
   const hasPS = ((spec.parse_spec_binary || []).length || (spec.parse_spec_ascii || []).length) > 0;
   if (!hasPS) return null;
   let use = spec;
@@ -43586,6 +43771,19 @@ function _meParseWithChosenBinding(winner, chosen, bytes, opts) {
     console.warn('[parse-spec run]', e);
     return null;
   }
+}
+
+// A Tool from the CLASS picker, run on the pasted bytes. BITMAP reads every byte
+// as one map and lists the bits that are on — numbers only, since what a bit
+// means is the message's, not the map's. EMV TLV reads BER triples to the end,
+// each tag named from _EMV_TAG_NAMES, and shows each value as its hex.
+function _toolRun(spec, bytes, opts) {
+  const ps = spec.tool === 'bitmap'
+    ? [{ 'read-bitmap': { field: 'BITMAP', length: bytes.length, overrides: { BITMAP: { display: 'bitmap-list' } } } }]
+    : spec.parse_spec_binary;
+  const r = _meParseFileWithSpec({ ...spec, parse_spec_binary: ps, parse_spec_ascii: ps }, bytes, opts);
+  if (spec.tool === 'emv') for (const f of r.fields || []) if (!f.error && f.rawHex != null) f.value = f.rawHex;
+  return { ...r, score: 1 };
 }
 
 // Detect a segmented-file DEFINITION inside a manually selected scope path
@@ -46538,6 +46736,27 @@ function _meSave() {
       </div>
 
 
+      <!-- ── EMV TAGS ───────────────────────────────────── -->
+      <div class="settings-section">
+        <div class="settings-stitle collapsed" id="emvStitle">EMV Tags
+          <button class="stitle-toggle" onclick="_emvRender();toggleSettingsSection(document.getElementById('emvStitle'))">+</button>
+        </div>
+        <div class="settings-collapsible-body collapsed" style="max-height:0">
+          <div class="settings-row">
+            <span class="settings-lbl" style="color:var(--text-dim);font-size:11px">The name a BER tag shows in Parse Results — EMV TLV, and every DE 55 read with "ber". Add a tag, or give a built-in one your own name; the change shows on the next Parse.</span>
+          </div>
+          <div class="settings-row">
+            <input id="emvNewTag" class="emv-in emv-tag" placeholder="9F77" maxlength="8" spellcheck="false" autocomplete="off" onkeydown="if(event.key==='Enter')emvTagAdd()">
+            <input id="emvNewName" class="emv-in emv-name" placeholder="Name" spellcheck="false" autocomplete="off" onkeydown="if(event.key==='Enter')emvTagAdd()">
+            <button class="btn" onclick="emvTagAdd()" title="Add this tag, or rename it if it is already listed">Add</button>
+          </div>
+          <div class="settings-row">
+            <input id="emvFilter" class="emv-in emv-name" placeholder="Filter by tag or name…" spellcheck="false" autocomplete="off" oninput="_emvRender()">
+          </div>
+          <div id="emvList" class="emv-list"></div>
+        </div>
+      </div>
+
       <!-- ── LOCAL DATA ─────────────────────────────────── -->
       <div class="settings-section">
         <div class="settings-stitle">Local Data</div>
@@ -46645,6 +46864,7 @@ function _meSave() {
               <li><strong>Format auto-detect</strong> — the input format (hex, spaced hex, HexAscii dump, ASCII, NETARD, FUP COPY…) is identified on each parse and shown as a <strong>badge</strong> beside the panel title, with a <strong>count badge</strong> when there are several messages</li>
               <li><strong>INPUT: AUTO</strong> — force the input to be read as ASCII, HEXASCII, HEX, EBCDIC or OCT instead</li>
               <li><strong>CLASS: AUTO</strong> — parse every message as one chosen class, skipping detection</li>
+              <li><strong>Tools</strong> — the last group of that menu, built in and needing no DDL. <strong>BITMAP</strong>: paste a bitmap (<code>8220 0000 8000 0000 0400 0000 0000 0000</code>) and see which bits are on — numbers only, since what a bit means depends on the message. <strong>EMV TLV</strong>: paste a DE 55's tags (<code>9F0302…9F2608…</code>) and see each one as tag, name, length and value in hex. The names are in <strong>Settings → EMV Tags</strong>, where you can add a tag or rename one</li>
               <li>ISO timestamp prefixes (<code>YYYY-MM-DD HH:MM:SS</code>) are stripped and shown separately</li>
               <li><strong>Line Width</strong> — appears for NETARD, ASCII and dump input; click the value to type one, <strong>&lt; &gt;</strong> step through presets, ↺ goes back to Auto</li>
               <li><strong>↩ Wrap</strong> — appears when free-form input (ASCII, HEX, EBCDIC, OCT) runs off the panel; wraps long lines to fit</li>

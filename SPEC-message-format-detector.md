@@ -96,6 +96,23 @@ A manually selected DDL still wins over any file spec (manual override, §2).
 - No match → `UNKNOWN`.
 - All recognizer functions are pure: `(bytes: Uint8Array, attrs) → bool`.
 
+### 4.1a Tools in the CLASS picker
+
+The Data Input's **CLASS** menu forces one class for every message, skipping
+detection. Below Messages and Files it has a **Tools** group: built-in entries
+that are not classes — nothing stored, no DDL, absent from the Class Editor and
+from every export. Picking one arms it as a Tool (`S.specOverride = { label,
+tool: true }`; the option value is `tool:<label>`), so a class that shares a
+Tool's label is never armed in its place. Its winner has `kind: "tool"`, is
+resolved from the built-in list, and runs with no binding:
+
+| Tool | Reads the pasted bytes as | Rows |
+|------|---------------------------|------|
+| **BITMAP** | one bitmap, every byte of it — `read-bitmap` sized to the input | one row, shown as the bit numbers that are on (`bitmap-list`): `8220…` → 1, 7, 11, 33, 70. Numbers only — what a bit means is the message's, not the map's |
+| **EMV TLV** | BER triples to the end — `read-tlv` with `ber` | one row per tag: `TLV tag 9F26 (Application Cryptogram)`, its length the SIZE column, the value as hex |
+
+Templates (`70`, `77`, …) are one row each; their inner tags are not walked.
+
 ### 4.2 Spec-level attributes
 
 | Attribute | Type | Notes |
@@ -882,6 +899,19 @@ triple after it silently becomes garbage — so `ber` is required unless both
 | `tags[…].blocks` | Blocks that read the tag's value instead of filing it whole — a subelement holding a dataset or a fixed layout (below) |
 | `tag_field` / `length_field` / `value_field` | Leaf names when they are not `TAG`/`TAG-ID`, `LEN`/`LGTH`/`LENGTH`, `DATA`/`VAL`/`VALUE`. Settable per read-tlv or per tag |
 | `unknown` | `emit` (default), `skip`, or `error` for a tag `tags` does not mention |
+
+**An unmapped BER tag is named** from the app's EMV dictionary (EMV Book 3
+Annex A and the scheme tags a DE 55 commonly carries): its row reads `TLV tag
+9F26 (Application Cryptogram)`. A tag the dictionary lacks reads `TLV tag 9F77`,
+and a fixed-length TLV is never looked up — its tags are not EMV. No TLV row
+repeats its length in the description: that is the SIZE column.
+
+**Settings → EMV Tags** lists every tag with the name it shows. The user adds a
+tag the list lacks, or gives a built-in one another name; both are kept in the
+settings (`P.emvTags`, this browser only, not in a bundle), and only what the
+user wrote is stored — so removing an entry (✕ for a tag of theirs, ↺ for a
+renamed one, or the built-in name typed back) is also the reset. A tag is 1 to 4
+bytes of hex; the change shows on the next Parse.
 
 **Whether the tag itself is stored is read from the DDL**, not stated in the spec:
 a subgroup that declares a TAG leaf receives it; one that does not is already

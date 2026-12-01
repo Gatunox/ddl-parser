@@ -15555,7 +15555,7 @@ test('[REGRESSION] the class picker lists FILE classes too — grouped, after th
   domEl._fmtLoad();
 });
 
-// Asked 2026-11-30: Tools in the CLASS picker — BITMAP lists the bits of a
+// Asked 2026-11-30: Blocks (first named Tools) in the CLASS picker — BITMAP lists the bits of a
 // pasted map, EMV TLV splits pasted BER triples and names each EMV tag.
 test('[REGRESSION] tools: BITMAP and EMV TLV sit in the class picker and parse pasted bytes with no DDL', () => {
   const run = c => vm.runInContext(c, sandbox);
@@ -15573,9 +15573,9 @@ test('[REGRESSION] tools: BITMAP and EMV TLV sit in the class picker and parse p
     domEl._fmtSave([{ name: 'BM', label: 'BITMAP', vol: 'BASE', recognizers: [{ type: 'regex', pattern: '.' }] }]);
     domEl._fmtLoad();
     sandbox._syncSpecForceSelect();
-    assert.ok(/optgroup label="Tools"><option value="tool:BITMAP">BITMAP<\/option><option value="tool:EMV TLV">EMV TLV<\/option><\/optgroup>/.test(sel.innerHTML),
-      'the Tools group is not offered with both tools');
-    assert.ok(sel.innerHTML.indexOf('label="Messages"') < sel.innerHTML.indexOf('label="Tools"'), 'Tools do not come after the classes');
+    assert.ok(/optgroup label="Blocks"><option value="tool:BITMAP">BITMAP<\/option><option value="tool:EMV TLV">EMV TLV<\/option><\/optgroup>/.test(sel.innerHTML),
+      'the Blocks group is not offered with both tools');
+    assert.ok(sel.innerHTML.indexOf('label="Messages"') < sel.innerHTML.indexOf('label="Blocks"'), 'Blocks do not come after the classes');
     sel.value = 'tool:BITMAP';
     run('onSpecForceChange()');
     deepEq(JSON.parse(run('JSON.stringify(S.specOverride)')), { label: 'BITMAP', tool: true }, 'picking the Tool does not arm it as a Tool');
@@ -15633,6 +15633,31 @@ test('[REGRESSION] read-tlv: an unmapped BER tag is named from the EMV dictionar
     { 'read-fixed': { length: 6, as: 'BUF' } }, { 'read-tlv': { field: 'BUF', tag_length: 2, length_length: 2, encoding: 'ascii' } }] },
     __b, { format: 'hex', rawBytes: __b }).fields.map(f => [f.id, f.description]))`));
   deepEq(plain[1], ['BUF.AB', 'TLV tag AB'], 'a fixed-length TLV row still says its length in the description');
+});
+
+// Asked 2026-11-30: an EMV template (70, 77, BF0C…) holds tags of its own; it
+// was one row with the inner tags as its hex value. Now it is a header row over
+// its tag and length, and each inner tag is its own row under its id.
+test('[REGRESSION] read-tlv: an EMV template is walked into, one row per inner tag', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  const rows = hex => {
+    sandbox.__b = hex.replace(/\s+/g, '').match(/../g).map(x => parseInt(x, 16));
+    return JSON.parse(run(`JSON.stringify(_meParseFileWithSpec({ name: 'T', label: 'T', parse_spec_binary: [{ 'read-tlv': { ber: true } }] },
+      __b, { format: 'hex', rawBytes: __b }).fields.map(f => [f.id, f.rawHex, f.valueLength, f.startByte, f.endByte]))`));
+  };
+  // 77 { 9F27=80, 9F36=0012 }, then a plain 95 after the template closes.
+  deepEq(rows('7709 9F270180 9F36020012 9505 0000008000'), [
+    ['TLV.77', '', 9, 0, 1],
+    ['TLV.77.9F27', '80', 1, 2, 5],
+    ['TLV.77.9F36', '0012', 2, 6, 10],
+    ['TLV.95', '0000008000', 5, 11, 17],
+  ], 'a template is not walked into, or a tag after it is still nested');
+  // Nested: BF0C { 61 { 4F=A0 } }.
+  deepEq(rows('BF0C05 6103 4F01A0').map(r => r[0]), ['TLV.BF0C', 'TLV.BF0C.61', 'TLV.BF0C.61.4F'], 'a template inside a template is not walked');
+  // A constructed tag whose value is not clean TLV stays one row.
+  deepEq(rows('7003 9F2705').map(r => r.slice(0, 3)), [['TLV.70', '9F2705', 3]], 'a broken template is split anyway');
+  // A primitive tag is never opened, even when its bytes happen to look like TLV.
+  deepEq(rows('9F2603 950100').map(r => r[0]), ['TLV.9F26'], 'a primitive tag is walked into');
 });
 
 // Asked 2026-11-30: Settings → EMV Tags lists every tag and its name; the user

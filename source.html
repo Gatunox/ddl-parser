@@ -20275,8 +20275,8 @@ function _syncSpecForceSelect() {
     sel.innerHTML = '<option value="">CLASS: AUTO</option>'
       + (_files.length || _tools.length ? _grp('Messages', _msgs) + _grp('Files', _files)
                        : _msgs.map(_opt).join(''))
-      // Tools are not classes: built in, read the pasted bytes with no DDL.
-      + (_tools.length ? `<optgroup label="Tools">${_tools.map(l => `<option value="tool:${esc(l)}">${esc(l)}</option>`).join('')}</optgroup>` : '')
+      // Blocks are not classes: built in, read the pasted bytes with no DDL.
+      + (_tools.length ? `<optgroup label="Blocks">${_tools.map(l => `<option value="tool:${esc(l)}">${esc(l)}</option>`).join('')}</optgroup>` : '')
       // VALUE is the armed label itself, so sel.value = armed finds it and
       // picking it again re-arms the same label instead of "X  (missing)".
       + (_missing ? `<option value="${esc(armed)}">${esc(_missing)}</option>` : '');
@@ -23825,7 +23825,7 @@ function initTreePaneResizer() {
 // ============================================================
 // APP INFO
 // ============================================================
-const APP_VERSION  = '1.74.0.0';
+const APP_VERSION  = '1.75.0.0';
 const FEEDBACK_EMAIL = 'ddl-parser@gu2.dev';
 
 function openFeedbackMail(type) {
@@ -25209,7 +25209,7 @@ const _TUT_STEPS = [
   {
     target: '#msgPanel', prefer: 'left',
     title: 'Data Input',
-    body: 'Paste or drop a message here, then press \u25b6 Parse. The format is auto-detected (ASCII, HEX, HEXASCII, EBCDIC, NETARD, FUP COPY).\n\nINPUT: AUTO forces a format; CLASS: AUTO parses every message as one class, and its Tools read a pasted bitmap (BITMAP) or EMV tags (EMV TLV) with no DDL. Line Width appears for NETARD, ASCII and dump input \u2014 set it to the width of your capture.\n\nEverything you paste is one message; a NETARD or FUP COPY capture holds many.',
+    body: 'Paste or drop a message here, then press \u25b6 Parse. The format is auto-detected (ASCII, HEX, HEXASCII, EBCDIC, NETARD, FUP COPY).\n\nINPUT: AUTO forces a format; CLASS: AUTO parses every message as one class, and its Blocks read a pasted bitmap (BITMAP) or EMV tags (EMV TLV) with no DDL. Line Width appears for NETARD, ASCII and dump input \u2014 set it to the width of your capture.\n\nEverything you paste is one message; a NETARD or FUP COPY capture holds many.',
   },
   {
     target: '#resPanel', prefer: 'right',
@@ -28959,7 +28959,7 @@ const _PS_HELP = {
       ]],
       ['unknown', '"emit" | "skip" | "error"', false, [
         'What to do with a tag <code>tags</code> does not mention — which, with no <code>tags</code> at all, means <b>every</b> tag.',
-        ['<code>emit</code>',  'Show it as an invented <code>&lt;buffer&gt;.&lt;tag&gt;</code> row. The default — nothing disappears silently. With <code>ber</code>, an EMV tag is named in the row: <i>TLV tag 9F26 (Application Cryptogram)</i> — its length is the SIZE column. The names are in Settings → EMV Tags.'],
+        ['<code>emit</code>',  'Show it as an invented <code>&lt;buffer&gt;.&lt;tag&gt;</code> row. The default — nothing disappears silently. With <code>ber</code>, an EMV tag is named in the row: <i>TLV tag 9F26 (Application Cryptogram)</i> — its length is the SIZE column. A template (<code>70</code>, <code>77</code>, <code>BF0C</code>…) is a header row and each tag inside it its own row, <code>&lt;buffer&gt;.77.9F27</code>. The names are in Settings → EMV Tags.'],
         ['<code>skip</code>',  'Consume it and move on. The bytes are still crossed; the triple just never appears.'],
         ['<code>error</code>', 'Flag it, for a buffer whose tag set is supposed to be closed.'],
       ]],
@@ -42736,6 +42736,16 @@ function _meBerTag(buf, p) {
   }
   return { bytes: buf.slice(p, end), next: end };
 }
+// True when every byte of `buf` is consumed by whole BER triples.
+function _meBerWalksClean(buf) {
+  let p = 0;
+  while (p < buf.length) {
+    const t = _meBerTag(buf, p), l = t && _meBerLen(buf, t.next);
+    if (!l || l.next + l.len > buf.length) return false;
+    p = l.next + l.len;
+  }
+  return buf.length > 0;
+}
 function _meBerLen(buf, p) {
   if (p >= buf.length) return null;
   const b = buf[p];
@@ -43165,8 +43175,12 @@ function _meExecReadTLVMapped(attrs, ctx) {
     return f;
   };
 
+  // Open templates: a constructed BER tag (70, 77, BF0C…) whose value is itself
+  // TLV is walked into, its inner tags nested under its id until its end.
+  const nest = [];
   let p = 0;
   while (p < bufBytes.length) {
+    while (nest.length && p >= nest[nest.length - 1].end) nest.pop();
     const t = ber ? _meBerTag(bufBytes, p)
                   : (p + tagLen <= bufBytes.length ? { bytes: bufBytes.slice(p, p + tagLen), next: p + tagLen } : null);
     if (!t) break;
@@ -43204,9 +43218,19 @@ function _meExecReadTLVMapped(attrs, ctx) {
         // belonging to nothing — so the input highlight jumped over them on the
         // way from one row to the next. The value column still shows the data;
         // the tag and its length are named in the description.
-        emit(`${attrs.field || ctx._deScope || 'TLV'}.${tagKey}`, valBytes, tagAt,
-             { description: `TLV tag ${tagKey}${ber && _emvTagName(tagKey) ? ` (${_emvTagName(tagKey)})` : ''}` },
-             (l.next + l.len) - tagAt);
+        const id   = `${nest.length ? nest[nest.length - 1].id : (attrs.field || ctx._deScope || 'TLV')}.${tagKey}`;
+        const desc = { description: `TLV tag ${tagKey}${ber && _emvTagName(tagKey) ? ` (${_emvTagName(tagKey)})` : ''}` };
+        // A template is a header row over its own tag and length — its value is
+        // the rows that follow, so the SIZE column still says how long it is.
+        // Only when the value walks cleanly as TLV to its last byte: anything
+        // else stays one row, as it was.
+        if (ber && (t.bytes[0] & 0x20) && _meBerWalksClean(valBytes)) {
+          emit(id, [], tagAt, desc, l.next - tagAt).valueLength = l.len;
+          nest.push({ end: l.next + l.len, id });
+          p = l.next;
+          continue;
+        }
+        emit(id, valBytes, tagAt, desc, (l.next + l.len) - tagAt);
       }
       p = l.next + l.len;
       continue;
@@ -46864,7 +46888,7 @@ function _meSave() {
               <li><strong>Format auto-detect</strong> — the input format (hex, spaced hex, HexAscii dump, ASCII, NETARD, FUP COPY…) is identified on each parse and shown as a <strong>badge</strong> beside the panel title, with a <strong>count badge</strong> when there are several messages</li>
               <li><strong>INPUT: AUTO</strong> — force the input to be read as ASCII, HEXASCII, HEX, EBCDIC or OCT instead</li>
               <li><strong>CLASS: AUTO</strong> — parse every message as one chosen class, skipping detection</li>
-              <li><strong>Tools</strong> — the last group of that menu, built in and needing no DDL. <strong>BITMAP</strong>: paste a bitmap (<code>8220 0000 8000 0000 0400 0000 0000 0000</code>) and see which bits are on — numbers only, since what a bit means depends on the message. <strong>EMV TLV</strong>: paste a DE 55's tags (<code>9F0302…9F2608…</code>) and see each one as tag, name, length and value in hex. The names are in <strong>Settings → EMV Tags</strong>, where you can add a tag or rename one</li>
+              <li><strong>Blocks</strong> — the last group of that menu, built in and needing no DDL. <strong>BITMAP</strong>: paste a bitmap (<code>8220 0000 8000 0000 0400 0000 0000 0000</code>) and see which bits are on — numbers only, since what a bit means depends on the message. <strong>EMV TLV</strong>: paste a DE 55's tags (<code>9F0302…9F2608…</code>) and see each one as tag, name, length and value in hex — a template such as <code>77</code> opened into the tags it holds. The names are in <strong>Settings → EMV Tags</strong>, where you can add a tag or rename one</li>
               <li>ISO timestamp prefixes (<code>YYYY-MM-DD HH:MM:SS</code>) are stripped and shown separately</li>
               <li><strong>Line Width</strong> — appears for NETARD, ASCII and dump input; click the value to type one, <strong>&lt; &gt;</strong> step through presets, ↺ goes back to Auto</li>
               <li><strong>↩ Wrap</strong> — appears when free-form input (ASCII, HEX, EBCDIC, OCT) runs off the panel; wraps long lines to fit</li>

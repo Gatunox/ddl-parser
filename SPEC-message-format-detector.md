@@ -96,22 +96,26 @@ A manually selected DDL still wins over any file spec (manual override, §2).
 - No match → `UNKNOWN`.
 - All recognizer functions are pure: `(bytes: Uint8Array, attrs) → bool`.
 
-### 4.1a Tools in the CLASS picker
+### 4.1a Blocks in the CLASS picker
 
 The Data Input's **CLASS** menu forces one class for every message, skipping
-detection. Below Messages and Files it has a **Tools** group: built-in entries
+detection. Below Messages and Files it has a **Blocks** group: built-in entries
 that are not classes — nothing stored, no DDL, absent from the Class Editor and
-from every export. Picking one arms it as a Tool (`S.specOverride = { label,
+from every export. Picking one arms it as a Block (`S.specOverride = { label,
 tool: true }`; the option value is `tool:<label>`), so a class that shares a
-Tool's label is never armed in its place. Its winner has `kind: "tool"`, is
+Block's label is never armed in its place. Its winner has `kind: "tool"`, is
 resolved from the built-in list, and runs with no binding:
 
-| Tool | Reads the pasted bytes as | Rows |
+| Block | Reads the pasted bytes as | Rows |
 |------|---------------------------|------|
 | **BITMAP** | one bitmap, every byte of it — `read-bitmap` sized to the input | one row, shown as the bit numbers that are on (`bitmap-list`): `8220…` → 1, 7, 11, 33, 70. Numbers only — what a bit means is the message's, not the map's |
 | **EMV TLV** | BER triples to the end — `read-tlv` with `ber` | one row per tag: `TLV tag 9F26 (Application Cryptogram)`, its length the SIZE column, the value as hex |
 
-Templates (`70`, `77`, …) are one row each; their inner tags are not walked.
+A template — a constructed tag (`70`, `77`, `BF0C`…, bit 6 of the first tag
+byte set) whose value walks cleanly as BER to its last byte — is a header row
+over its tag and length, SIZE its value's length and no value; each tag inside
+is its own row under the template's id (`TLV.77.9F27`), nested to any depth. A
+constructed tag whose value is not clean TLV stays one row.
 
 ### 4.2 Spec-level attributes
 
@@ -905,6 +909,11 @@ Annex A and the scheme tags a DE 55 commonly carries): its row reads `TLV tag
 9F26 (Application Cryptogram)`. A tag the dictionary lacks reads `TLV tag 9F77`,
 and a fixed-length TLV is never looked up — its tags are not EMV. No TLV row
 repeats its length in the description: that is the SIZE column.
+
+**An unmapped template is opened**: a constructed BER tag whose value walks
+cleanly as TLV is a header row, and its inner tags are rows under its id
+(`<buffer>.77.9F27`), at any depth. A mapped tag inside a template is filed as
+any mapped tag is.
 
 **Settings → EMV Tags** lists every tag with the name it shows. The user adds a
 tag the list lacks, or gives a built-in one another name; both are kept in the

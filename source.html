@@ -1488,12 +1488,12 @@ table.ddl-doc-tbl { table-layout: fixed; border-collapse: collapse; font-family:
 .arq-grid .me-inp, .arq-tbl .me-inp { width: 100%; max-width: none; box-sizing: border-box; font-family: var(--font-mono); }
 .arq-secret:not(:focus) { -webkit-text-security: disc; }
 .arq-res { padding: 4px 10px 10px; }
-.arq-verdict { font-weight: 600; padding: 4px 0; }
-.arq-verdict .btn { margin-left: 10px; }
+.arq-verdict { display: flex; align-items: center; gap: 10px; font-weight: 600; min-height: 30px; }
 .arq-ok { color: var(--success); }
 .arq-bad { color: var(--danger); }
-.arq-note { font-size: 11px; padding: 0 0 4px; }
-.arq-line { display: flex; gap: 8px; font-size: 11px; padding: 1px 0; }
+.arq-note { font-size: 11px; font-weight: 400; }
+.arq-line { display: flex; gap: 8px; font-size: 11px; line-height: 15px; }
+.arq-data { min-height: 30px; }   /* two lines: a scheme that signs all of 9F10 needs them */
 .arq-line span { flex: 0 0 120px; color: var(--text-dim); }
 .arq-line code { word-break: break-all; user-select: text; }
 .exp-tbl.arq-tbl { margin: 0 10px 10px; width: calc(100% - 20px); table-layout: fixed; }
@@ -23845,7 +23845,7 @@ function initTreePaneResizer() {
 // ============================================================
 // APP INFO
 // ============================================================
-const APP_VERSION  = '1.76.0.0';
+const APP_VERSION  = '1.76.1.0';
 const FEEDBACK_EMAIL = 'ddl-parser@gu2.dev';
 
 function openFeedbackMail(type) {
@@ -25087,21 +25087,26 @@ function _arqcIadEdit() {
   _arqcRun();
 }
 const _arqcLabel = id => _ARQC_SCHEMES.find(s => s.id === id)?.label || '';
+// The result, always the same rows: a value not known yet is a dash, so the
+// window keeps its size while the data changes. Asked 2026-12-04.
+function _arqcShow(q, cls, verdict, extra, v) {
+  const kcv = /^[0-9A-F]{32}$/.test(q.imk) ? _arrToHex(_tdes(_tdesKey(_hexToArr(q.imk)), [0,0,0,0,0,0,0,0])).slice(0, 6) : '';
+  const rows = [['9F10 says', _arqcLabel(_arqcDetect(q.tags['9F10'])) || 'no scheme known here'], ['Received (9F26)', q.tags['9F26']],
+    ['Calculated', v.arqc], ['Key check value', kcv], ['Card key', v.card], ['Session key', v.session], ['Padding', v.pad], ['Data signed', v.data]];
+  document.getElementById('arqcRes').innerHTML = `<div class="arq-verdict ${cls}">${esc(verdict)}${extra}</div>`
+    + rows.map(([k, x]) => `<div class="arq-line${k === 'Data signed' ? ' arq-data' : ''}"><span>${k}</span><code>${x ? esc(x) : '—'}</code></div>`).join('');
+}
+const _arqcPad = pad => pad === 2 ? '80, then zeros' : 'zeros';
 function _arqcRun(note) {
-  const q = _arqcRead(), r = _arqcCalc(q), box = document.getElementById('arqcRes');
+  const q = _arqcRead(), r = _arqcCalc(q);
   const det = _arqcDetect(q.tags['9F10']), lbl = document.getElementById('arqcSchemeLbl');
   if (lbl) lbl.textContent = det && det === q.scheme ? 'Scheme (auto, from 9F10)' : 'Scheme';
-  const kcv = /^[0-9A-F]{32}$/.test(q.imk) ? _arrToHex(_tdes(_tdesKey(_hexToArr(q.imk)), [0,0,0,0,0,0,0,0])).slice(0, 6) : '';
-  const line = (k, v) => v ? `<div class="arq-line"><span>${k}</span><code>${v}</code></div>` : '';
-  const all = _arqcInputProblem(q) ? '' : `<button class="btn" onclick="_arqcTryAll()" title="Try every scheme with this key and these tags, and select the one that gives the received ARQC">Find the scheme</button>`;
-  if (r.problem) { box.innerHTML = `<div class="arq-verdict">${esc(r.problem)}${all}</div>${line('Key check value', kcv)}`; return; }
+  const find = _arqcInputProblem(q) ? '' : `<button class="btn" onclick="_arqcTryAll()" title="Try every scheme with this key and these tags, and select the one that gives the received ARQC">Find the scheme</button>`;
+  if (r.problem) return _arqcShow(q, '', r.problem, find, {});
   const ok = r.arqc === q.tags['9F26'];
-  box.innerHTML = `<div class="arq-verdict ${ok ? 'arq-ok' : 'arq-bad'}">${ok ? '✓ MATCH' : '✗ NO MATCH'} — ${esc(_arqcLabel(q.scheme))}${ok ? '' : all}</div>`
-    + (note ? `<div class="arq-note">${esc(note)}</div>` : '')
-    + line('9F10 says', !ok && det && det !== q.scheme ? esc(_arqcLabel(det)) : '')
-    + line('Received (9F26)', q.tags['9F26']) + line('Calculated', r.arqc) + line('Key check value', kcv)
-    + line('Card key', r.card) + line('Session key', r.session || 'none — the card key signs')
-    + line('Data signed', r.data) + line('Padding', r.pad === 2 ? '80, then zeros' : 'zeros');
+  _arqcShow(q, ok ? 'arq-ok' : 'arq-bad', `${ok ? '✓ MATCH' : '✗ NO MATCH'} — ${_arqcLabel(q.scheme)}`,
+    ok ? (note ? `<span class="arq-note">${esc(note)}</span>` : '') : find,
+    { ...r, session: r.session || 'none — the card key signs', pad: _arqcPad(r.pad) });
 }
 // The scheme whose calculation gives the received ARQC, and with which sequence
 // number: the one 9F10 names is tried first.
@@ -25110,7 +25115,7 @@ function _arqcFindScheme(q) {
   const ids = _ARQC_SCHEMES.map(s => s.id).sort((a, b) => (b === det) - (a === det));
   for (const psn of new Set([q.psn, '00', '01']))
     for (const scheme of ids)
-      if (_arqcCalc({ ...q, psn, scheme }).arqc === q.tags['9F26']) return { scheme, psn, named: scheme === det };
+      if (_arqcCalc({ ...q, psn, scheme }).arqc === q.tags['9F26']) return { scheme, psn };
   return null;
 }
 // A match is SELECTED, so the dialog shows the scheme that validated. Reported
@@ -25120,15 +25125,15 @@ function _arqcTryAll() {
   if (hit) {
     document.getElementById('arqcScheme').value = hit.scheme;
     document.getElementById('arqcPsn').value = hit.psn;
-    return _arqcRun([hit.psn !== q.psn ? `The sequence number is ${hit.psn}, not ${q.psn}.` : '',
-      hit.named ? '' : `9F10 does not name this scheme, but its calculation is the one that matches.`].filter(Boolean).join(' '));
+    return _arqcRun(hit.psn !== q.psn ? `The sequence number is ${hit.psn}, not ${q.psn}.` : '');
   }
-  const r = _arqcSearch(q), box = document.getElementById('arqcRes');
-  const sk = { none: 'the card key signs, no session key', csk: 'EMV common session key', mc: 'M/Chip session key (ATC + 9F37)', upi: 'UnionPay session key' };
-  const iad = r && (r.whole ? 'all of 9F10' : r.from === r.to ? 'nothing of 9F10' : `bytes ${r.from + 1}–${r.to} of 9F10`);
-  box.innerHTML = r
-    ? `<div class="arq-verdict arq-ok">✓ MATCH — a scheme with no name here: ${sk[r.sk]}; ${iad}; padding ${r.pad === 2 ? '80, then zeros' : 'zeros'}; sequence number ${r.psn}${r.optB ? '; card key option B' : ''}</div>`
-    : `<div class="arq-verdict arq-bad">✗ No scheme gives ${esc(q.tags['9F26'])}. Check the key, the PAN, the sequence number and the tags.</div>`;
+  const r = _arqcSearch(q);
+  if (!r) return _arqcShow(q, 'arq-bad', '✗ No scheme gives this ARQC — check the key, the PAN, the sequence number and the tags', '', {});
+  const sk = { none: 'none — the card key signs', csk: 'EMV common session key', mc: 'M/Chip session key (ATC + 9F37)', upi: 'UnionPay session key' };
+  _arqcShow(q, 'arq-ok', '✓ MATCH — a scheme with no name here', '', {
+    arqc: q.tags['9F26'], session: sk[r.sk], pad: _arqcPad(r.pad),
+    card: `PAN + sequence number ${r.psn}${r.optB ? ', option B' : ''}`,
+    data: `the tags below and ${r.whole ? 'all of 9F10' : r.from === r.to ? 'nothing of 9F10' : `bytes ${r.from + 1}–${r.to} of 9F10`}` });
 }
 function closeArqc() {
   document.getElementById('arqcOverlay')?.classList.add('hidden');

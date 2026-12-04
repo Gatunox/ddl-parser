@@ -15741,10 +15741,36 @@ test('[REGRESSION] ARQC: the search selects the scheme that matched and names it
     assert.ok(/✓ MATCH — M\/Chip CVN 14/.test(els.arqcRes.innerHTML), 'the match does not name its scheme');
     assert.ok(/sequence number is 00, not 07/.test(els.arqcRes.innerHTML) && els.arqcPsn.value === '00', 'a corrected sequence number is not shown');
     eq(els.arqcSchemeLbl.textContent, 'Scheme (auto, from 9F10)', 'the automatic scheme is not labelled');
+    // The window keeps its size: every state shows the same rows.
+    const rows = () => (els.arqcRes.innerHTML.match(/<span>[^<]+<\/span><code>/g) || []).join();
+    const full = rows(), key = els.arqcKey.value;
+    eq(full.split(',').length, 8, 'the result rows are not all there');
+    for (const [id, v] of [['arqcKey', ''], ['arqcScheme', ''], ['arqcT9F02', '000000008888']]) {
+      const was = els[id].value;
+      els[id].value = v; run('_arqcRun()');
+      eq(rows(), full, `the rows change with ${id} = "${v}"`);
+      els[id].value = was;
+    }
+    els.arqcT9F26.value = '1111111111111111'; run('_arqcTryAll()');
+    eq(rows(), full, 'the rows change when no scheme is found');
     els.arqcT9F10.value = '06011203A0B800';
     run('_arqcIadEdit()');
     eq(els.arqcScheme.value, 'visa18', 'an edited 9F10 does not change the scheme');
   } finally { for (const k in keep) { if (keep[k] === undefined) delete elStubs[k]; else elStubs[k] = keep[k]; } }
+});
+test('[REGRESSION] ARQC: a class whose DE is read by a BER read-tlv shows the button, mapped or not; no 9F26, no button', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  const btn = { style: { display: '' } }, keepB = elStubs.arqcBtn;
+  const keep = [S.messages, S.curIdx, S.isParsed];
+  elStubs.arqcBtn = btn;
+  const shown = fields => { S.messages = [{ fields }]; S.curIdx = 0; S.isParsed = true; run('syncBlSaveBtn()'); return btn.style.display !== 'none'; };
+  try {
+    for (const unknown of ['emit', 'skip'])
+      for (const tags of [{}, { '9F26': { field: 'ARQC' } }]) {
+        assert.ok(shown(emvRun({ ber: true, tags, unknown }).fields), `no button with unknown "${unknown}" and ${Object.keys(tags).length} mapped tag(s)`);
+      }
+    assert.ok(!shown([{ id: 'X', value: 'Y' }]), 'a message with no cryptogram shows the button');
+  } finally { [S.messages, S.curIdx, S.isParsed] = keep; elStubs.arqcBtn = keepB; }
 });
 test('[REGRESSION] ARQC: closing the dialog drops the key, and nothing stores it', () => {
   const run = c => vm.runInContext(c, sandbox);

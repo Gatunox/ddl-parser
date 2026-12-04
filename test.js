@@ -15772,6 +15772,18 @@ test('[REGRESSION] ARQC: a class whose DE is read by a BER read-tlv shows the bu
     assert.ok(!shown([{ id: 'X', value: 'Y' }]), 'a message with no cryptogram shows the button');
   } finally { [S.messages, S.curIdx, S.isParsed] = keep; elStubs.arqcBtn = keepB; }
 });
+// Asked 2026-12-04: the table of schemes in Help. Each row is what the code does.
+test('[REGRESSION] ARQC: the Help table lists every scheme, as it is calculated', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  const html = require('fs').readFileSync(require('path').join(__dirname, 'source.html'), 'utf8');
+  const body = html.match(/id="hlpArqc">[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/)[1];
+  const rows = [...body.matchAll(/<tr>(.*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<td>(.*?)<\/td>/g)].map(x => x[1]));
+  const sk = { none: 'none', csk: 'ATC', mc: 'ATC + 9F37' };
+  const cut = { 4: '4 bytes (CVR)', 6: '6 bytes (CVR)', 14: 'CVR + counters', 18: 'all of it' };
+  const want = JSON.parse(run(`JSON.stringify(_ARQC_SCHEMES.map(s => [s.label.replace(' (counters)', ''), s.sk, s.iad(Array(18).fill(1)).length, s.pad]))`))
+    .map(([l, k, n, p]) => [l, sk[k], cut[n], p === 2 ? '80, zeros' : 'zeros']);
+  deepEq(rows, want, 'the Help table does not say what the code does');
+});
 test('[REGRESSION] ARQC: closing the dialog drops the key, and nothing stores it', () => {
   const run = c => vm.runInContext(c, sandbox);
   const body = { innerHTML: 'KEY' }, keep = elStubs.arqcBody;

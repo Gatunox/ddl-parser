@@ -1432,3 +1432,21 @@ warning.
 
 ---
 
+
+---
+
+## 36. [ ] Verify ARQC: D-PAS (CVN 05/06 contact, 15/16 contactless)
+
+**Asked 2026-12-04.** The rules are not public, but the user has messages another
+tool verifies. They say contactless (15/16) signs fewer tags than contact (05/06).
+
+**What is missing.** Verify ARQC signs the same ten tags for every scheme
+(`_ARQC_TAGS`) and *Find the scheme* only varies the key derivation, the padding
+and the part of `9F10` — so it cannot find a scheme that leaves tags out.
+
+**Shape of the work.** Two or more messages per CVN, with their test key, PAN,
+sequence number and the ARQC. Search offline over subsets of the tags as well,
+keep the rule that matches all of them, then add it to `_ARQC_SCHEMES` with its
+own tag list, its `9F10` detection and those messages as tests.
+
+Also unverified with a real message: Visa CVN 22 (`9F10` format 2, 32 bytes).

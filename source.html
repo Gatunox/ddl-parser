@@ -1482,6 +1482,10 @@ table.ddl-doc-tbl { table-layout: fixed; border-collapse: collapse; font-family:
 .jl-warn { color: var(--warning); }
 .jl-focus { background: rgba(var(--accent-rgb), .14); }
 .fw-note { color: var(--text-dim); font-size: 11px; padding: 6px 10px; }
+.hlp-tbl { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 6px 0; font-size: 10px; font-family: inherit; }
+.hlp-tbl th, .hlp-tbl td { font: inherit; line-height: 1.4; white-space: normal; text-transform: none; letter-spacing: 0; text-align: left; padding: 2px 6px 2px 0; border-bottom: var(--bw) solid var(--border); vertical-align: top; }
+.hlp-tbl th { color: var(--text-dim); font-weight: 600; width: 24%; }
+.hlp-tbl th:first-child { width: 31%; }
 /* Verify ARQC. A secret shows only while it is being typed. */
 .arq-grid { display: grid; grid-template-columns: 1.7fr 1.1fr 72px max-content; gap: 8px; padding: 8px 10px 0; }
 .arq-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-dim); min-width: 0; }
@@ -23845,7 +23849,7 @@ function initTreePaneResizer() {
 // ============================================================
 // APP INFO
 // ============================================================
-const APP_VERSION  = '1.76.1.0';
+const APP_VERSION  = '1.76.1.1';
 const FEEDBACK_EMAIL = 'ddl-parser@gu2.dev';
 
 function openFeedbackMail(type) {
@@ -47347,7 +47351,17 @@ function _meSave() {
               <li><strong>SEG-MAP</strong> — for segmented files, type a segment map (hex or bits) and press ▶ Parse to read only those segments</li>
               <li><strong>Trk</strong> checkbox — mark fields to compare across messages in <strong>⊞ Track Mode</strong></li>
               <li><strong>★ Save</strong> / <strong>⇆ Compare</strong> — keep this parse as a baseline, or compare it with a saved baseline or with another message of the log (see <em>Baselines</em>); <strong>Export</strong> — save parsed messages to a file</li>
-              <li><strong>Verify ARQC</strong> — shown when the message carries tag <code>9F26</code>, in the EMV TLV block or a class's DE 55. Type the issuer master key (IMK-AC); the PAN, its sequence number and the tags come from the message and can be edited. The cryptogram is recalculated and compared: <i>MATCH</i> or <i>NO MATCH</i>, with the keys and data it used. The scheme is read from <code>9F10</code>: Visa CVN 10, 18 and 22, M/Chip CVN 10, 11, 14 and 15 (hex), Interac. With another, or a <i>NO MATCH</i>, <strong>Find the scheme</strong> tries them all and selects the one that gives the received value. The key is never saved or sent — use a test key</li>
+              <li><strong>Verify ARQC</strong> — shown when the message carries tag <code>9F26</code>, in the EMV TLV block or a class's DE 55. Type the issuer master key (IMK-AC); the PAN, its sequence number and the tags come from the message and can be edited. The cryptogram is recalculated and compared: <i>MATCH</i> or <i>NO MATCH</i>, with the keys and data it used. The scheme is read from <code>9F10</code>: Visa CVN 10, 18 and 22, M/Chip CVN 10, 11, 14 and 15 (hex), Interac. With another, or a <i>NO MATCH</i>, <strong>Find the scheme</strong> tries them all and selects the one that gives the received value. The key is never saved or sent — use a test key
+                <table class="hlp-tbl" id="hlpArqc"><thead><tr><th>Scheme</th><th>Session key</th><th>From 9F10</th><th>Padding</th></tr></thead><tbody>
+                  <tr><td>Visa CVN 10</td><td>none</td><td>4 bytes (CVR)</td><td>zeros</td></tr>
+                  <tr><td>Visa CVN 18 / 22</td><td>ATC</td><td>all of it</td><td>80, zeros</td></tr>
+                  <tr><td>M/Chip CVN 10</td><td>ATC + 9F37</td><td>6 bytes (CVR)</td><td>80, zeros</td></tr>
+                  <tr><td>M/Chip CVN 11</td><td>ATC + 9F37</td><td>CVR + counters</td><td>80, zeros</td></tr>
+                  <tr><td>M/Chip CVN 14</td><td>ATC</td><td>6 bytes (CVR)</td><td>80, zeros</td></tr>
+                  <tr><td>M/Chip CVN 15</td><td>ATC</td><td>CVR + counters</td><td>80, zeros</td></tr>
+                  <tr><td>Interac CVN 133</td><td>ATC + 9F37</td><td>all of it</td><td>80, zeros</td></tr>
+                </tbody></table>
+                All of them sign the same ten tags first: <code>9F02 9F03 9F1A 95 5F2A 9A 9C 9F37 82 9F36</code>. <strong>Padding</strong> fills the last block of 8 bytes before the cryptogram is calculated; it is not in the message. Visa names its CVN in decimal and M/Chip in hex, so the two "CVN 10" are not the same scheme</li>
               <li><strong>Σ Stats</strong> — with more than one message: how many by class, by MTI (where the class has an <code>mti</code> recognizer) and by response code (DE 39), which need a look (no DDL, a field error), and requests paired with their responses by MTI and STAN (DE 11), with the times between them for NETADRD logs. Click a row and its messages are listed beside it; click one to open it</li>
               <li>On a narrow panel the Description column, then Field, give way so <strong>Value</strong> stays in view; a shortened description ends in … and shows whole on hover</li>
               <li><strong>Issue bar</strong> — above the table when the message has problems: counts its errors (✖) and warnings (⚠), errors first; <strong>&lt; &gt;</strong> or a click on the text brings each row on screen and selects it, opening a collapsed group if needed; ✕ hides it for this message</li>

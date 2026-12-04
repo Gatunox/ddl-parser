@@ -117,6 +117,38 @@ over its tag and length, SIZE its value's length and no value; each tag inside
 is its own row under the template's id (`TLV.77.9F27`), nested to any depth. A
 constructed tag whose value is not clean TLV stays one row.
 
+### 4.1b Verify ARQC
+
+Parse Results shows **Verify ARQC** when the message carries tag `9F26`: from
+any BER `read-tlv` (mapped or not, templates opened), else from a DE 55 read as
+one field, binary or hex text. It recalculates the cryptogram from the issuer
+master key typed in and compares it, with no library.
+
+1. **Card key** — 3DES of PAN + sequence number (EMV Book 2 A1.4, option A;
+   option B for Visa CVN 18/22 with a PAN over 16 digits).
+2. **Session key** — per scheme, below.
+3. **Cryptogram** — ISO 9797-1 MAC algorithm 3 over `9F02 9F03 9F1A 95 5F2A 9A 9C
+   9F37 82 9F36`, then the scheme's part of `9F10`. A missing `9F03` is zeros; any
+   other missing tag is named and can be typed in.
+
+| Scheme (from `9F10`) | Session key | Part of `9F10` | Padding |
+|------|------|------|------|
+| Visa CVN 10 | none | CVR, bytes 4–7 | zeros |
+| Visa CVN 18, 22 | EMV common | all | `80`, zeros |
+| M/Chip CVN `10` / `11` | ATC + `9F37` | CVR, bytes 3–8 / and the counters | `80`, zeros |
+| M/Chip CVN `14` / `15` | EMV common | CVR, bytes 3–8 / and the counters | `80`, zeros |
+| Interac CVN 133 | ATC + `9F37` | all | `80`, zeros |
+
+The scheme is selected from `9F10` when the dialog opens and whenever that tag is
+edited; it can be changed by hand. **Find the scheme**, offered on a NO MATCH,
+tries every scheme and selects the one that gives the received value. When none
+does, it crosses every session key (UnionPay's too), padding and run of `9F10`
+bytes and reports the combination — for a scheme whose rules are not public
+(D-PAS, Amex).
+
+The key exists only in the dialog's input: not in the settings, storage, a bundle
+or an export. Closing the dialog clears it.
+
 ### 4.2 Spec-level attributes
 
 | Attribute | Type | Notes |

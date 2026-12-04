@@ -15660,6 +15660,100 @@ test('[REGRESSION] read-tlv: an EMV template is walked into, one row per inner t
   deepEq(rows('9F2603 950100').map(r => r[0]), ['TLV.9F26'], 'a primitive tag is walked into');
 });
 
+// Asked 2026-12-04: Verify ARQC. The expected cryptograms are the published test
+// values of the pyemv project, checked there against an HSM.
+const ARQC_Q = (scheme, over, imk = '0123456789ABCDEFFEDCBA9876543210') => ({ imk, pan: '1234567890123456', psn: '00', scheme, tags: {
+  '9F02': '000000009999', '9F03': '000000000000', '9F1A': '0124', '95': '8000000000', '5F2A': '0124', '9A': '209906',
+  '9C': '00', '9F37': 'ABCDEF12', '82': '1800', '9F36': '001C', '9F26': '0000000000000000', ...over } });
+const ARQC_VISA = { '9F02': '000000004000', '95': '8000048000', '9A': '191105', '9C': '01', '9F37': '52BF4585' };
+const ARQC_CASES = [
+  ['visa10',  '06010A03A06010', '29CCA15AE665FA2E', ARQC_VISA],
+  ['visa18',  '06011203A0B800', '7A788EA6B8A3E733', ARQC_VISA],
+  ['mc10',    '0110A00003220000000000000000000000FF', '24CCF3DEE3158C70'],
+  ['mc11',    '0111A00003220000000000000000000322FF', 'EAE8A620A75648D8'],
+  ['mc14',    '0114A00003220000000000000000000000FF', 'CD29615D6452E70E'],
+  ['mc15',    '0115A00003220000000000000000000322FF', 'C30E54BE496CF5E5'],
+  ['interac', '1501850440B100000000B00000000000000000000000', '18932FECA2D84326'],
+];
+test('[REGRESSION] ARQC: every scheme gives the published cryptogram, and 9F10 says which scheme it is', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  for (const [scheme, iad, want, over] of ARQC_CASES) {
+    sandbox.__q = ARQC_Q(scheme, { ...over, '9F10': iad });
+    eq(run('_arqcCalc(__q).arqc'), want, `${scheme} gives another cryptogram`);
+    sandbox.__iad = iad;
+    eq(run('_arqcDetect(__iad)'), scheme, `9F10 ${iad} is not recognized as ${scheme}`);
+  }
+  eq(run(`_arqcDetect('1F220103A00000' + '00'.repeat(25))`), 'visa18', 'a Visa CVN 22 is not recognized');
+  eq(run(`_arqcDetect('0105A00000000000')`), '', 'a 9F10 of no known scheme is given one');
+});
+test('[REGRESSION] ARQC: the card key — option A, and option B for a PAN over 16 digits', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  const key = (pan, psn, b) => run(`_arrToHex(_arqcCardKey(_hexToArr('0123456789ABCDEFFEDCBA9876543210'), '${pan}', '${psn}', ${b}))`);
+  eq(key('12345678901234567', '01', false), '73AD54688CEF2934B0979857E3C719F1', 'option A');
+  eq(key('12345678901234567', '01', true),  'AD406D7F6D7570916D75E5DCAB8CF737', 'option B');
+  eq(run(`_sha1([97,98,99])`), 'a9993e364706816aba3e25717850c26c9cd0d89d', 'SHA-1 of "abc"');
+});
+test('[REGRESSION] ARQC: what stops the calculation is named, and the search finds an unknown rule', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  const problem = q => { sandbox.__q = q; return run('_arqcCalc(__q).problem || ""'); };
+  const ok = { ...ARQC_VISA, '9F10': '06011203A0B800' };
+  assert.ok(/Tag 9F37 \(Unpredictable Number\) is missing/.test(problem(ARQC_Q('visa18', { ...ok, '9F37': '' }))), 'a missing tag is not named');
+  assert.ok(/32 hex digits/.test(problem(ARQC_Q('visa18', ok, '0123'))), 'a short key is taken');
+  assert.ok(/9F10 does not say/.test(problem(ARQC_Q('', ok))), 'no scheme is not reported');
+  // M/Chip 14 under a 9F10 that names no scheme: the search finds key, padding and bytes.
+  sandbox.__q = ARQC_Q('', { '9F10': '0105A00003220000000000000000000000FF', '9F26': 'CD29615D6452E70E' });
+  const r = JSON.parse(run('JSON.stringify(_arqcSearch(__q))'));
+  deepEq([r.sk, r.pad, r.from, r.to], ['csk', 2, 2, 8], 'the search does not find the rule');
+  sandbox.__q.tags['9F26'] = '1111111111111111';
+  eq(run('_arqcSearch(__q)'), null, 'the search matches a wrong cryptogram');
+});
+test('[REGRESSION] ARQC: the tags come from a parsed TLV, mapped or not, and from a plain DE 55', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  sandbox.__b = '9F2608CD29615D6452E70E770A9F3602001C9F10020A0B'.match(/../g).map(x => parseInt(x, 16));
+  const want = { '9F26': 'CD29615D6452E70E', '9F36': '001C', '9F10': '0A0B' };
+  run(`__r = _meParseFileWithSpec({ name: 'T', label: 'T', parse_spec_binary: [{ 'read-tlv': { ber: true, unknown: 'emit' } }] }, __b, { format: 'hex', rawBytes: __b })`);
+  deepEq(JSON.parse(run('JSON.stringify(_emvTagsOf(__r))')), want, 'the tags of a read-tlv are not found');
+  run(`__r2 = _meParseFileWithSpec({ name: 'T', label: 'T', parse_spec_binary: [{ 'read-tlv': { ber: true, unknown: 'skip',
+    tags: { '9F26': { blocks: [{ 'read-fixed': { length: 8, as: 'AC' } }] } } } }] }, __b, { format: 'hex', rawBytes: __b })`);
+  deepEq(JSON.parse(run('JSON.stringify(_emvTagsOf(__r2))')), want, 'a mapped tag is lost: its row no longer names it');
+  assert.ok(!/"emv"/.test(run('JSON.stringify(__r.fields)')), 'the tags would travel in a JSON export');
+  deepEq(JSON.parse(run(`JSON.stringify(_emvTagsOf({ fields: [{ id: '55', rawBytes: __b }] }))`)), want, 'a plain DE 55 is not read');
+  deepEq(JSON.parse(run(`JSON.stringify(_arqcCard({ fields: [{ id: '2', value: '4111111111111111' }, { id: '23', value: '001' }] }, {}))`)),
+    { pan: '4111111111111111', psn: '01' }, 'PAN and sequence number are not taken from DE 2 and DE 23');
+});
+// Reported 2026-12-04: an M/Chip 14 message with Visa CVN 18 picked by hand — the
+// search said MATCH and the list still read Visa.
+test('[REGRESSION] ARQC: the search selects the scheme that matched and names it', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  const q = ARQC_Q('visa18', { '9F10': '0114A00003220000000000000000000000FF', '9F26': 'CD29615D6452E70E' });
+  const els = { arqcKey: { value: q.imk }, arqcPan: { value: q.pan }, arqcPsn: { value: '07' }, arqcScheme: { value: 'visa18' },
+                arqcSchemeLbl: { textContent: '' }, arqcRes: { innerHTML: '' } };
+  for (const [t, v] of Object.entries(q.tags)) els['arqcT' + t] = { value: v };
+  const keep = Object.fromEntries(Object.keys(els).map(k => [k, elStubs[k]]));
+  Object.assign(elStubs, els);
+  try {
+    run('_arqcRun()');
+    assert.ok(/NO MATCH — Visa CVN 18 \/ 22/.test(els.arqcRes.innerHTML) && /9F10 says[\s\S]*M\/Chip CVN 14/.test(els.arqcRes.innerHTML), 'a mismatch does not say which scheme failed and which 9F10 names');
+    eq(els.arqcSchemeLbl.textContent, 'Scheme', 'a scheme picked by hand reads as automatic');
+    assert.ok(/^<div class="arq-verdict arq-bad">✗ NO MATCH — Visa CVN 18 \/ 22<button[^>]*>Find the scheme<\/button><\/div>/.test(els.arqcRes.innerHTML), 'Find the scheme is not beside NO MATCH');
+    run('_arqcTryAll()');
+    eq(els.arqcScheme.value, 'mc14', 'the list does not show the scheme that validated');
+    assert.ok(/✓ MATCH — M\/Chip CVN 14/.test(els.arqcRes.innerHTML), 'the match does not name its scheme');
+    assert.ok(/sequence number is 00, not 07/.test(els.arqcRes.innerHTML) && els.arqcPsn.value === '00', 'a corrected sequence number is not shown');
+    eq(els.arqcSchemeLbl.textContent, 'Scheme (auto, from 9F10)', 'the automatic scheme is not labelled');
+    els.arqcT9F10.value = '06011203A0B800';
+    run('_arqcIadEdit()');
+    eq(els.arqcScheme.value, 'visa18', 'an edited 9F10 does not change the scheme');
+  } finally { for (const k in keep) { if (keep[k] === undefined) delete elStubs[k]; else elStubs[k] = keep[k]; } }
+});
+test('[REGRESSION] ARQC: closing the dialog drops the key, and nothing stores it', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  const body = { innerHTML: 'KEY' }, keep = elStubs.arqcBody;
+  elStubs.arqcBody = body;
+  try { run('closeArqc()'); } finally { elStubs.arqcBody = keep; }
+  eq(body.innerHTML, '', 'the key stays in the closed dialog');
+});
+
 // Asked 2026-11-30: Settings → EMV Tags lists every tag and its name; the user
 // adds a tag the built-in list lacks, or renames a built-in one, and the parse
 // shows it. P.emvTags holds only the user's entries.

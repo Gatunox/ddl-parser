@@ -1482,6 +1482,24 @@ table.ddl-doc-tbl { table-layout: fixed; border-collapse: collapse; font-family:
 .jl-warn { color: var(--warning); }
 .jl-focus { background: rgba(var(--accent-rgb), .14); }
 .fw-note { color: var(--text-dim); font-size: 11px; padding: 6px 10px; }
+/* Verify ARQC. A secret shows only while it is being typed. */
+.arq-grid { display: grid; grid-template-columns: 1.7fr 1.1fr 72px max-content; gap: 8px; padding: 8px 10px 0; }
+.arq-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-dim); min-width: 0; }
+.arq-grid .me-inp, .arq-tbl .me-inp { width: 100%; max-width: none; box-sizing: border-box; font-family: var(--font-mono); }
+.arq-secret:not(:focus) { -webkit-text-security: disc; }
+.arq-res { padding: 4px 10px 10px; }
+.arq-verdict { font-weight: 600; padding: 4px 0; }
+.arq-verdict .btn { margin-left: 10px; }
+.arq-ok { color: var(--success); }
+.arq-bad { color: var(--danger); }
+.arq-note { font-size: 11px; padding: 0 0 4px; }
+.arq-line { display: flex; gap: 8px; font-size: 11px; padding: 1px 0; }
+.arq-line span { flex: 0 0 120px; color: var(--text-dim); }
+.arq-line code { word-break: break-all; user-select: text; }
+.exp-tbl.arq-tbl { margin: 0 10px 10px; width: calc(100% - 20px); table-layout: fixed; }
+.exp-tbl.arq-tbl td, .exp-tbl.arq-tbl th { max-width: none; text-align: left; }
+.exp-tbl.arq-tbl th:first-child { width: 60px; }
+@media (max-width: 700px) { .arq-grid { grid-template-columns: 1fr 1fr; } }
 .gen-row { display: flex; flex-direction: column; gap: 4px; padding: 6px 10px; }
 .gen-row .me-inp { width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: var(--sz-mono); }
 /* .exp-tbl's width:100%, centred first cell and 160px last cell are for the
@@ -4965,6 +4983,8 @@ th.me-fm-colhi{color:var(--accent);}
                     title="Compare this parse with a saved baseline">&#8646; Compare</button>
             <button class="btn" id="statsBtn" onclick="openStats()" style="display:none;flex-shrink:0"
                     title="Statistics of the log: messages by class, MTI and response code, and request → response times">&Sigma; Stats</button>
+            <button class="btn" id="arqcBtn" onclick="openArqc()" style="display:none;flex-shrink:0"
+                    title="Recalculate the cryptogram (tag 9F26) with the issuer's key and compare">Verify ARQC</button>
             <div id="blSaveDialog" class="audit-cfg-dialog bl-save-dlg">
               <div class="audit-cfg-hdr"><span>Save as baseline</span>
                 <button class="btn" onclick="toggleBlSaveDialog(false)" style="padding:1px 7px;font-size:13px">&#10005;</button></div>
@@ -23825,7 +23845,7 @@ function initTreePaneResizer() {
 // ============================================================
 // APP INFO
 // ============================================================
-const APP_VERSION  = '1.75.0.0';
+const APP_VERSION  = '1.76.0.0';
 const FEEDBACK_EMAIL = 'ddl-parser@gu2.dev';
 
 function openFeedbackMail(type) {
@@ -24815,6 +24835,309 @@ function setPanelDefault(panelId, state) {
   if (want !== is) togglePanel(panelId, bid, rid);
   syncPanelSettingsUI();
 }
+
+// ── Verify ARQC ─────────────────────────────────────────────────────────────
+// Recalculates tag 9F26 from the message's own EMV tags and the issuer's master
+// key. No library: the browser's own crypto has no 3DES, and the rest is EMV
+// Book 2 Annex A. Asked 2026-12-04. The key lives in the dialog's input only —
+// never in S, P, storage or an export — and closing the dialog drops it.
+const _des = (() => {
+  const SB = [
+    'e4d12fb83a6c5907' + '0f74e2d1a6cb9538' + '41e8d62bfc973a50' + 'fc8249175b3ea06d',
+    'f18e6b34972dc05a' + '3d47f28ec01a69b5' + '0e7ba4d158c6932f' + 'd8a13f42b67c05e9',
+    'a09e63f51dc7b428' + 'd709346a285ecbf1' + 'd6498f30b12c5ae7' + '1ad069874fe3b52c',
+    '7de3069a1285bc4f' + 'd8b56f03472c1ae9' + 'a690cb7df13e5284' + '3f06a1d8945bc72e',
+    '2c417ab6853fd0e9' + 'eb2c47d150fa3986' + '421bad78f9c5630e' + 'b8c71e2d6f09a453',
+    'c1af92680d34e75b' + 'af427c9561de0b38' + '9ef528c3704a1db6' + '432c95fabe17608d',
+    '4b2ef08d3c975a61' + 'd0b7491ae35c2f86' + '14bdc37eaf680592' + '6bd814a7950fe23c',
+    'd2846fb1a93e50c7' + '1fd8a374c56b0e92' + '7b419ce206adf358' + '21e74a8dfc90356b'];
+  const P_ = [16,7,20,21,29,12,28,17,1,15,23,26,5,18,31,10,2,8,24,14,32,27,3,9,19,13,30,6,22,11,4,25];
+  const PC1 = [57,49,41,33,25,17,9,1,58,50,42,34,26,18,10,2,59,51,43,35,27,19,11,3,60,52,44,36,63,55,47,39,31,23,15,7,62,54,46,38,30,22,14,6,61,53,45,37,29,21,13,5,28,20,12,4];
+  const PC2 = [14,17,11,24,1,5,3,28,15,6,21,10,23,19,12,4,26,8,16,7,27,20,13,2,41,52,31,37,47,55,30,40,51,45,33,48,44,49,39,56,34,53,46,42,50,36,29,32];
+  const IP = [58,60,62,64,57,59,61,63].flatMap(r => Array.from({ length: 8 }, (_, i) => r - 8 * i));
+  const bit = (b, n) => b[(n - 1) >> 3] >> (7 - ((n - 1) & 7)) & 1;
+  // Each S-box with P already applied, as one 32-bit word per 6-bit input.
+  const SP = SB.map((s, i) => Array.from({ length: 64 }, (_, x) => {
+    const v = parseInt(s[((x >> 4 & 2) | (x & 1)) * 16 + (x >> 1 & 15)], 16);
+    let o = 0;
+    P_.forEach((p, k) => { if ((p - 1) >> 2 === i && v >> (3 - ((p - 1) & 3)) & 1) o |= 1 << (31 - k); });
+    return o;
+  }));
+  const keys = k => {
+    const cd = PC1.map(n => bit(k, n)), out = [];
+    let c = cd.slice(0, 28), d = cd.slice(28);
+    for (const s of [1,1,2,2,2,2,2,2,1,2,2,2,2,2,2,1]) {
+      c = c.slice(s).concat(c.slice(0, s)); d = d.slice(s).concat(d.slice(0, s));
+      const q = c.concat(d), r = [];
+      for (let i = 0; i < 48; i += 6) r.push(PC2.slice(i, i + 6).reduce((a, n) => a * 2 + q[n - 1], 0));
+      out.push(r);
+    }
+    return out;
+  };
+  const crypt = (ks, b, dec) => {
+    let l = 0, r = 0;
+    for (let i = 0; i < 32; i++) { l |= bit(b, IP[i]) << (31 - i); r |= bit(b, IP[i + 32]) << (31 - i); }
+    for (let n = 0; n < 16; n++) {
+      const k = ks[dec ? 15 - n : n];
+      let f = 0;
+      for (let i = 0; i < 8; i++) { const t = (4 * i + 5) & 31; f |= SP[i][((r << t | r >>> (32 - t)) & 63) ^ k[i]]; }
+      const x = l ^ f; l = r; r = x;
+    }
+    const o = [0, 0, 0, 0, 0, 0, 0, 0];
+    for (let i = 0; i < 64; i++)
+      if ((i < 32 ? r >>> (31 - i) : l >>> (63 - i)) & 1) o[(IP[i] - 1) >> 3] |= 0x80 >> ((IP[i] - 1) & 7);
+    return o;
+  };
+  return { keys, crypt };
+})();
+const _tdesKey = k => [_des.keys(k.slice(0, 8)), _des.keys(k.slice(8, 16))];
+const _tdes = (K, b) => _des.crypt(K[0], _des.crypt(K[1], _des.crypt(K[0], b), true));
+const _hexToArr = s => (String(s || '').match(/../g) || []).map(x => parseInt(x, 16));
+const _arrToHex = b => b.map(x => x.toString(16).padStart(2, '0')).join('').toUpperCase();
+// Odd parity: DES ignores the bit, but every HSM prints its keys with it.
+const _desParity = k => k.map(b => { let n = 0; for (let v = b >> 1; v; v >>= 1) n ^= v & 1; return (b & 0xFE) | (n ^ 1); });
+function _sha1(b) {
+  const m = b.concat([0x80]), n = b.length * 8, rol = (x, s) => x << s | x >>> (32 - s);
+  while (m.length % 64 !== 56) m.push(0);
+  m.push(0, 0, 0, 0, n >>> 24, n >>> 16 & 255, n >>> 8 & 255, n & 255);
+  const h = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+  for (let o = 0; o < m.length; o += 64) {
+    const w = [];
+    for (let i = 0; i < 80; i++) w[i] = i < 16 ? m[o + i * 4] << 24 | m[o + i * 4 + 1] << 16 | m[o + i * 4 + 2] << 8 | m[o + i * 4 + 3]
+      : rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+    let [a, c, d, e, g] = h;
+    for (let i = 0; i < 80; i++) {
+      const f = i < 20 ? (c & d | ~c & e) + 0x5A827999 : i < 40 ? (c ^ d ^ e) + 0x6ED9EBA1
+        : i < 60 ? (c & d | c & e | d & e) + 0x8F1BBCDC : (c ^ d ^ e) + 0xCA62C1D6;
+      const t = (rol(a, 5) + f + g + w[i]) | 0;
+      g = e; e = d; d = rol(c, 30); c = a; a = t;
+    }
+    [a, c, d, e, g].forEach((v, i) => { h[i] = (h[i] + v) | 0; });
+  }
+  return h.map(v => (v >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
+// The card's own key (EMV Book 2 A1.4). Option B differs from A only for a PAN
+// over 16 digits.
+function _arqcCardKey(imk, pan, psn, optB) {
+  let y = (pan + psn).slice(-16).padStart(16, '0');
+  if (optB && pan.length > 16) {
+    const h = _sha1(_hexToArr((pan.length % 2 ? '0' : '') + pan + psn));
+    y = (h.replace(/\D/g, '') + h.replace(/\d/g, '').replace(/./g, c => c.charCodeAt(0) - 97)).slice(0, 16);
+  }
+  const K = _tdesKey(imk), a = _hexToArr(y);
+  return _desParity(_tdes(K, a).concat(_tdes(K, a.map(x => x ^ 255))));
+}
+// The transaction's key: none (the card key itself), csk (EMV common), mc
+// (M/Chip: the unpredictable number joins in), upi (ATC and its complement).
+function _arqcSessionKey(how, card, atc, un) {
+  if (how === 'none') return card;
+  const K = _tdesKey(card);
+  if (how === 'upi') return _desParity(_tdes(K, [0,0,0,0,0,0,...atc]).concat(_tdes(K, [0,0,0,0,0,0,...atc.map(x => x ^ 255)])));
+  const r = how === 'mc' ? [...atc, 0, 0, ...un] : [...atc, 0, 0, 0, 0, 0, 0];
+  return _desParity([0xF0, 0x0F].flatMap(v => { const b = r.slice(); b[2] = v; return _tdes(K, b); }));
+}
+// ISO 9797-1 MAC algorithm 3. `h` resumes after blocks already chained.
+function _arqcMac(K, data, pad, h) {
+  const d = pad === 2 ? data.concat([0x80]) : data.slice();
+  while (d.length % 8) d.push(0);
+  h = h || [0, 0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < d.length; i += 8) h = _des.crypt(K[0], h.map((v, j) => v ^ d[i + j]));
+  return _des.crypt(K[0], _des.crypt(K[1], h, true));
+}
+// The tags every scheme signs, in order; what each takes from 9F10 follows them.
+const _ARQC_TAGS = ['9F02', '9F03', '9F1A', '95', '5F2A', '9A', '9C', '9F37', '82', '9F36'];
+const _ARQC_LEN  = { '9F02': 6, '9F03': 6, '9F1A': 2, '95': 5, '5F2A': 2, '9A': 3, '9C': 1, '9F37': 4, '82': 2, '9F36': 2, '9F26': 8 };
+const _arqcMcCounters = b => b.slice(10, b.length <= 20 ? 18 : 26);
+const _ARQC_SCHEMES = [
+  { id: 'visa10',  label: 'Visa CVN 10',             sk: 'none', pad: 1, iad: b => b.slice(3, 7) },
+  { id: 'visa18',  label: 'Visa CVN 18 / 22',        sk: 'csk',  pad: 2, iad: b => b, optB: true },
+  { id: 'mc10',    label: 'M/Chip CVN 10',           sk: 'mc',   pad: 2, iad: b => b.slice(2, 8) },
+  { id: 'mc11',    label: 'M/Chip CVN 11 (counters)', sk: 'mc',  pad: 2, iad: b => b.slice(2, 8).concat(_arqcMcCounters(b)) },
+  { id: 'mc14',    label: 'M/Chip CVN 14',           sk: 'csk',  pad: 2, iad: b => b.slice(2, 8) },
+  { id: 'mc15',    label: 'M/Chip CVN 15 (counters)', sk: 'csk', pad: 2, iad: b => b.slice(2, 8).concat(_arqcMcCounters(b)) },
+  { id: 'interac', label: 'Interac CVN 133',         sk: 'mc',   pad: 2, iad: b => b },
+];
+// Which scheme built this 9F10: each lays its version number out its own way.
+function _arqcDetect(iadHex) {
+  const b = _hexToArr(iadHex);
+  if (b[0] === 0x06 && b[3] === 0x03 && b[2] === 0x0A) return 'visa10';
+  if (b[0] === 0x06 && b[3] === 0x03 && b[2] === 0x12) return 'visa18';
+  if (b[0] === 0x1F && b[1] === 0x22 && b.length === 32) return 'visa18';
+  if (b[2] === 0x85 && b[0] === b.length - 1) return 'interac';
+  if (b.length >= 18 && [0x10, 0x11, 0x14, 0x15].includes(b[1])) return 'mc' + b[1].toString(16);
+  return '';
+}
+// in: { imk, pan, psn, scheme, tags } as text; tags are hex. `problem` says what
+// stops the calculation; otherwise arqc and every value on the way to it.
+function _arqcCalc(q) {
+  const s = _ARQC_SCHEMES.find(x => x.id === q.scheme);
+  const bad = _arqcInputProblem(q);
+  if (bad) return { problem: bad };
+  if (!s) return { problem: 'Pick the scheme — 9F10 does not say which one this is' };
+  const t = _arqcBytes(q), card = _arqcCardKey(_hexToArr(q.imk), q.pan, q.psn, s.optB);
+  const key = _arqcSessionKey(s.sk, card, t.atc, t.un), data = t.base.concat(s.iad(t.iad));
+  return { arqc: _arrToHex(_arqcMac(_tdesKey(key), data, s.pad)), card: _arrToHex(card),
+           session: s.sk === 'none' ? '' : _arrToHex(key), data: _arrToHex(data), pad: s.pad };
+}
+function _arqcInputProblem(q) {
+  if (!q.imk) return 'Enter the issuer master key (IMK-AC)';
+  if (!/^[0-9A-F]{32}$/.test(q.imk)) return `The key is 32 hex digits — this has ${q.imk.length}`;
+  if (!/^\d{12,19}$/.test(q.pan)) return 'Enter the PAN, 12 to 19 digits';
+  if (!/^\d{2}$/.test(q.psn)) return 'The PAN sequence number is 2 digits';
+  for (const tag of [..._ARQC_TAGS, '9F10', '9F26']) {
+    const v = q.tags[tag] || '', n = _ARQC_LEN[tag];
+    if (!v) return `Tag ${tag} (${_emvTagName(tag)}) is missing`;
+    if (!/^([0-9A-F]{2})+$/.test(v) || (n && v.length !== n * 2)) return `Tag ${tag} (${_emvTagName(tag)}) must be ${n ? n + ' byte(s) of' : 'whole bytes of'} hex`;
+  }
+  return '';
+}
+const _arqcBytes = q => ({ base: _ARQC_TAGS.flatMap(t => _hexToArr(q.tags[t])), iad: _hexToArr(q.tags['9F10']),
+                           atc: _hexToArr(q.tags['9F36']), un: _hexToArr(q.tags['9F37']) });
+// Every known way to derive the key, pad the data and cut 9F10. For a scheme
+// whose rules are not public, a real ARQC and its key find them: 64 bits do not
+// agree by chance.
+function _arqcSearch(q) {
+  const t = _arqcBytes(q), n = t.iad.length, whole = t.base.length - t.base.length % 8;
+  for (const psn of new Set([q.psn, '00', '01']))
+    for (const optB of q.pan.length > 16 ? [false, true] : [false]) {
+      const card = _arqcCardKey(_hexToArr(q.imk), q.pan, psn, optB);
+      for (const sk of ['none', 'csk', 'mc', 'upi']) {
+        const K = _tdesKey(_arqcSessionKey(sk, card, t.atc, t.un));
+        let h = [0, 0, 0, 0, 0, 0, 0, 0];
+        for (let i = 0; i < whole; i += 8) h = _des.crypt(K[0], h.map((v, j) => v ^ t.base[i + j]));
+        const cuts = [[0, n], [0, 0]];
+        for (let a = 0; a < n; a++) for (let z = a + 1; z <= n; z++) cuts.push([a, z]);
+        for (const [a, z] of cuts) for (const pad of [1, 2])
+          if (_arrToHex(_arqcMac(K, t.base.slice(whole).concat(t.iad.slice(a, z)), pad, h)) === q.tags['9F26'])
+            return { psn, optB, sk, pad, from: a, to: z, whole: a === 0 && z === n };
+      }
+    }
+  return null;
+}
+
+// ── its dialog
+function _berCollect(buf, out = {}) {
+  let p = 0;
+  while (p < buf.length) {
+    const t = _meBerTag(buf, p), l = t && _meBerLen(buf, t.next);
+    if (!l || l.next + l.len > buf.length) break;
+    const v = buf.slice(l.next, l.next + l.len);
+    if ((t.bytes[0] & 0x20) && _meBerWalksClean(v)) _berCollect(v, out);
+    else out[_arrToHex(t.bytes)] = _arrToHex(v);
+    p = l.next + l.len;
+  }
+  return out;
+}
+// The message's EMV tags: what a read-tlv walked, else a DE 55 read as one field.
+function _emvTagsOf(msg) {
+  const out = {};
+  for (const f of msg?.fields || []) if (f.emv) Object.assign(out, f.emv);
+  if (out['9F26']) return out;
+  for (const f of msg?.fields || []) {
+    if (f.deNum !== 55 && f.id !== '55') continue;
+    let b = Array.from(f.rawBytes || []);
+    const txt = String.fromCharCode(...b);
+    if (/^([0-9A-Fa-f]{2})+$/.test(txt)) b = _hexToArr(txt);
+    if (_meBerWalksClean(b)) _berCollect(b, out);
+  }
+  return out;
+}
+function _arqcCard(msg, tags) {
+  const de = n => (msg?.fields || []).filter(f => f.deNum === n || f.id === String(n)).map(f => String(f.value ?? '').trim());
+  const pan = (tags['5A'] || '').replace(/F+$/, '') || (tags['57'] || '').split('D')[0]
+    || de(2).find(v => /^\d{12,19}$/.test(v)) || (de(35).map(v => v.match(/^;?(\d{12,19})[=D]/)).find(Boolean) || [])[1]
+    || String(_msgPan(msg) || '').trim();
+  const psn = tags['5F34'] || (de(23).find(v => /^\d{2,3}$/.test(v)) || '00').slice(-2);
+  return { pan, psn };
+}
+function openArqc() {
+  const msg = S.messages[S.curIdx], tags = _emvTagsOf(msg);
+  if (!tags['9F26']) return;
+  if (!tags['9F03']) tags['9F03'] = '000000000000';   // no cashback: signed as zeros
+  const c = _arqcCard(msg, tags), det = _arqcDetect(tags['9F10']);
+  const inp = (id, v, secret, hint = '', on = '_arqcRun()') => `<input id="${id}" class="me-inp${secret ? ' arq-secret' : ''}" value="${esc(v)}" placeholder="${hint}" autocomplete="off" spellcheck="false" oninput="${on}">`;
+  const opts = '<option value="">— pick one —</option>'
+    + _ARQC_SCHEMES.map(s => `<option value="${s.id}"${s.id === det ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
+  document.getElementById('arqcBody').innerHTML =
+    `<div class="arq-grid">
+      <label>Issuer master key (IMK-AC)${inp('arqcKey', '', true, '32 hex digits — use a test key')}</label>
+      <label>PAN${inp('arqcPan', c.pan, _maskScreenOn())}</label>
+      <label>Seq. number${inp('arqcPsn', c.psn)}</label>
+      <label><span id="arqcSchemeLbl">Scheme</span><select id="arqcScheme" class="me-inp" onchange="_arqcRun()">${opts}</select></label>
+    </div>
+    <div class="fw-note">The key stays in this window: it is not saved or sent, and closing the window forgets it.</div>
+    <div class="arq-res" id="arqcRes"></div>
+    <table class="exp-tbl arq-tbl"><thead><tr><th>Tag</th><th>Name</th><th>Value</th></tr></thead><tbody>
+    ${['9F26', ..._ARQC_TAGS, '9F10'].map(t => `<tr><td>${t}</td><td>${esc(_emvTagName(t))}</td><td>${inp('arqcT' + t, tags[t] || '', false, '', t === '9F10' ? '_arqcIadEdit()' : '_arqcRun()')}</td></tr>`).join('')}
+    </tbody></table>`;
+  document.getElementById('arqcOverlay').classList.remove('hidden');
+  _arqcRun();
+  document.getElementById('arqcKey')?.focus();
+}
+function _arqcRead() {
+  const v = id => String(document.getElementById(id)?.value || '').replace(/\s+/g, '').toUpperCase();
+  const tags = {};
+  for (const t of ['9F26', ..._ARQC_TAGS, '9F10']) tags[t] = v('arqcT' + t);
+  return { imk: v('arqcKey'), pan: v('arqcPan'), psn: v('arqcPsn'), scheme: document.getElementById('arqcScheme')?.value || '', tags };
+}
+// A 9F10 typed over is read again: it is what names the scheme.
+function _arqcIadEdit() {
+  document.getElementById('arqcScheme').value = _arqcDetect(_arqcRead().tags['9F10']);
+  _arqcRun();
+}
+const _arqcLabel = id => _ARQC_SCHEMES.find(s => s.id === id)?.label || '';
+function _arqcRun(note) {
+  const q = _arqcRead(), r = _arqcCalc(q), box = document.getElementById('arqcRes');
+  const det = _arqcDetect(q.tags['9F10']), lbl = document.getElementById('arqcSchemeLbl');
+  if (lbl) lbl.textContent = det && det === q.scheme ? 'Scheme (auto, from 9F10)' : 'Scheme';
+  const kcv = /^[0-9A-F]{32}$/.test(q.imk) ? _arrToHex(_tdes(_tdesKey(_hexToArr(q.imk)), [0,0,0,0,0,0,0,0])).slice(0, 6) : '';
+  const line = (k, v) => v ? `<div class="arq-line"><span>${k}</span><code>${v}</code></div>` : '';
+  const all = _arqcInputProblem(q) ? '' : `<button class="btn" onclick="_arqcTryAll()" title="Try every scheme with this key and these tags, and select the one that gives the received ARQC">Find the scheme</button>`;
+  if (r.problem) { box.innerHTML = `<div class="arq-verdict">${esc(r.problem)}${all}</div>${line('Key check value', kcv)}`; return; }
+  const ok = r.arqc === q.tags['9F26'];
+  box.innerHTML = `<div class="arq-verdict ${ok ? 'arq-ok' : 'arq-bad'}">${ok ? '✓ MATCH' : '✗ NO MATCH'} — ${esc(_arqcLabel(q.scheme))}${ok ? '' : all}</div>`
+    + (note ? `<div class="arq-note">${esc(note)}</div>` : '')
+    + line('9F10 says', !ok && det && det !== q.scheme ? esc(_arqcLabel(det)) : '')
+    + line('Received (9F26)', q.tags['9F26']) + line('Calculated', r.arqc) + line('Key check value', kcv)
+    + line('Card key', r.card) + line('Session key', r.session || 'none — the card key signs')
+    + line('Data signed', r.data) + line('Padding', r.pad === 2 ? '80, then zeros' : 'zeros');
+}
+// The scheme whose calculation gives the received ARQC, and with which sequence
+// number: the one 9F10 names is tried first.
+function _arqcFindScheme(q) {
+  const det = _arqcDetect(q.tags['9F10']);
+  const ids = _ARQC_SCHEMES.map(s => s.id).sort((a, b) => (b === det) - (a === det));
+  for (const psn of new Set([q.psn, '00', '01']))
+    for (const scheme of ids)
+      if (_arqcCalc({ ...q, psn, scheme }).arqc === q.tags['9F26']) return { scheme, psn, named: scheme === det };
+  return null;
+}
+// A match is SELECTED, so the dialog shows the scheme that validated. Reported
+// 2026-12-04: it said MATCH while the list still read the scheme that had not.
+function _arqcTryAll() {
+  const q = _arqcRead(), hit = _arqcFindScheme(q);
+  if (hit) {
+    document.getElementById('arqcScheme').value = hit.scheme;
+    document.getElementById('arqcPsn').value = hit.psn;
+    return _arqcRun([hit.psn !== q.psn ? `The sequence number is ${hit.psn}, not ${q.psn}.` : '',
+      hit.named ? '' : `9F10 does not name this scheme, but its calculation is the one that matches.`].filter(Boolean).join(' '));
+  }
+  const r = _arqcSearch(q), box = document.getElementById('arqcRes');
+  const sk = { none: 'the card key signs, no session key', csk: 'EMV common session key', mc: 'M/Chip session key (ATC + 9F37)', upi: 'UnionPay session key' };
+  const iad = r && (r.whole ? 'all of 9F10' : r.from === r.to ? 'nothing of 9F10' : `bytes ${r.from + 1}–${r.to} of 9F10`);
+  box.innerHTML = r
+    ? `<div class="arq-verdict arq-ok">✓ MATCH — a scheme with no name here: ${sk[r.sk]}; ${iad}; padding ${r.pad === 2 ? '80, then zeros' : 'zeros'}; sequence number ${r.psn}${r.optB ? '; card key option B' : ''}</div>`
+    : `<div class="arq-verdict arq-bad">✗ No scheme gives ${esc(q.tags['9F26'])}. Check the key, the PAN, the sequence number and the tags.</div>`;
+}
+function closeArqc() {
+  document.getElementById('arqcOverlay')?.classList.add('hidden');
+  const b = document.getElementById('arqcBody');
+  if (b) b.innerHTML = '';   // the key goes with it
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !document.getElementById('arqcOverlay')?.classList.contains('hidden')) closeArqc();
+});
 
 // ── Settings → EMV Tags ─────────────────────────────────────────────────────
 // Every tag with the name it shows: the built-in list with the user's entries
@@ -26187,6 +26510,8 @@ function syncBlSaveBtn() {
   // cannot act is worse than not offering it.
   const sb = document.getElementById('statsBtn');
   if (sb && sb.style) sb.style.display = on && S.messages.length > 1 ? 'inline-flex' : 'none';
+  const aq = document.getElementById('arqcBtn');
+  if (aq && aq.style) aq.style.display = on && _emvTagsOf(S.messages[S.curIdx])['9F26'] ? 'inline-flex' : 'none';
   const c = document.getElementById('blCmpBtn');
   if (!c) return;
   const n = on ? _blMatchesFor(S.messages[S.curIdx]).length : 0;
@@ -43273,6 +43598,10 @@ function _meExecReadTLVMapped(attrs, ctx) {
 
     p = l.next + l.len;
   }
+  // The tags as read, for Verify ARQC: a mapped tag's row is named by the DDL and
+  // no longer says which tag it was. Not enumerable, so no export carries it.
+  const last = ctx.fields[ctx.fields.length - 1];
+  if (ber && last) Object.defineProperty(last, 'emv', { value: _berCollect(bufBytes, { ...last.emv }), configurable: true });
   // `p` is an offset into the TAGS, which start after the length — so the bytes
   // this block crossed are the length plus however far the walk got.
   if (consumes) ctx.cursor = Math.min(ctx.cursor + lenUsed + p * wirePerByte, ctx.bytes.length);
@@ -46531,6 +46860,17 @@ function _meSave() {
     <div class="ddl-doc-body" id="followBody"></div>
   </div>
 </div>
+<div class="modal-overlay hidden" id="arqcOverlay" onmousedown="if(event.target===this)closeArqc()">
+  <div class="ddl-doc-modal" style="width:min(820px,96vw)">
+    <div class="ddl-doc-hdr">
+      <span class="ddl-doc-title">Verify ARQC</span>
+      <div style="display:flex;gap:6px;align-items:center;flex-shrink:0;margin-left:auto">
+        <button class="btn btn-ico" onclick="closeArqc()">✕</button>
+      </div>
+    </div>
+    <div class="ddl-doc-body" id="arqcBody"></div>
+  </div>
+</div>
 <div class="modal-overlay hidden" id="statsOverlay" onmousedown="if(event.target===this)closeStats()">
   <div class="ddl-doc-modal" style="width:min(1000px,96vw);height:min(80vh,760px)">
     <div class="ddl-doc-hdr">
@@ -47002,6 +47342,7 @@ function _meSave() {
               <li><strong>SEG-MAP</strong> — for segmented files, type a segment map (hex or bits) and press ▶ Parse to read only those segments</li>
               <li><strong>Trk</strong> checkbox — mark fields to compare across messages in <strong>⊞ Track Mode</strong></li>
               <li><strong>★ Save</strong> / <strong>⇆ Compare</strong> — keep this parse as a baseline, or compare it with a saved baseline or with another message of the log (see <em>Baselines</em>); <strong>Export</strong> — save parsed messages to a file</li>
+              <li><strong>Verify ARQC</strong> — shown when the message carries tag <code>9F26</code>, in the EMV TLV block or a class's DE 55. Type the issuer master key (IMK-AC); the PAN, its sequence number and the tags come from the message and can be edited. The cryptogram is recalculated and compared: <i>MATCH</i> or <i>NO MATCH</i>, with the keys and data it used. The scheme is read from <code>9F10</code>: Visa CVN 10, 18 and 22, M/Chip CVN 10, 11, 14 and 15 (hex), Interac. With another, or a <i>NO MATCH</i>, <strong>Find the scheme</strong> tries them all and selects the one that gives the received value. The key is never saved or sent — use a test key</li>
               <li><strong>Σ Stats</strong> — with more than one message: how many by class, by MTI (where the class has an <code>mti</code> recognizer) and by response code (DE 39), which need a look (no DDL, a field error), and requests paired with their responses by MTI and STAN (DE 11), with the times between them for NETADRD logs. Click a row and its messages are listed beside it; click one to open it</li>
               <li>On a narrow panel the Description column, then Field, give way so <strong>Value</strong> stays in view; a shortened description ends in … and shows whole on hover</li>
               <li><strong>Issue bar</strong> — above the table when the message has problems: counts its errors (✖) and warnings (⚠), errors first; <strong>&lt; &gt;</strong> or a click on the text brings each row on screen and selects it, opening a collapsed group if needed; ✕ hides it for this message</li>

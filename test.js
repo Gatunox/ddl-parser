@@ -15744,7 +15744,7 @@ test('[REGRESSION] ARQC: the search selects the scheme that matched and names it
     // The window keeps its size: every state shows the same rows.
     const rows = () => (els.arqcRes.innerHTML.match(/<span>[^<]+<\/span><code>/g) || []).join();
     const full = rows(), key = els.arqcKey.value;
-    eq(full.split(',').length, 8, 'the result rows are not all there');
+    eq(full.split(',').length, 7, 'the result rows are not all there');
     for (const [id, v] of [['arqcKey', ''], ['arqcScheme', ''], ['arqcT9F02', '000000008888']]) {
       const was = els[id].value;
       els[id].value = v; run('_arqcRun()');
@@ -15773,6 +15773,26 @@ test('[REGRESSION] ARQC: a class whose DE is read by a BER read-tlv shows the bu
   } finally { [S.messages, S.curIdx, S.isParsed] = keep; elStubs.arqcBtn = keepB; }
 });
 // Asked 2026-12-04: the table of schemes in Help. Each row is what the code does.
+test('[REGRESSION] ARQC: the key check value shows beside the key label once the key is whole', () => {
+  const run = c => vm.runInContext(c, sandbox);
+  const q = ARQC_Q('mc14', { '9F10': '0114A00003220000000000000000000000FF', '9F26': 'CD29615D6452E70E' });
+  const els = { arqcKey: { value: '0123456789ABCDEFFEDCBA9876543210' }, arqcPan: { value: q.pan }, arqcPsn: { value: q.psn },
+                arqcScheme: { value: 'mc14' }, arqcSchemeLbl: { textContent: '' }, arqcRes: { innerHTML: '' }, arqcKcv: { textContent: '' } };
+  for (const [t, v] of Object.entries(q.tags)) els['arqcT' + t] = { value: v };
+  const keep = Object.fromEntries(Object.keys(els).map(k => [k, elStubs[k]]));
+  Object.assign(elStubs, els);
+  try {
+    run('_arqcRun()');
+    eq(els.arqcKcv.textContent, 'KCV: 08D7B4', 'the published test key does not give its KCV beside the label');
+    assert.ok(!/Key check value/.test(els.arqcRes.innerHTML), 'the KCV is still among the results');
+    for (const k of ['', '0123', '0123456789ABCDEFFEDCBA9876543210' + '00', '0123456789ABCDEFFEDCBA987654321G']) {
+      els.arqcKey.value = k; run('_arqcRun()');
+      eq(els.arqcKcv.textContent, '', `a KCV shows for the key "${k}"`);
+    }
+    els.arqcKey.value = '01234567 89abcdef FEDCBA98 76543210'; run('_arqcRun()');
+    eq(els.arqcKcv.textContent, 'KCV: 08D7B4', 'a key typed in lower case with spaces gives no KCV');
+  } finally { for (const k in keep) { if (keep[k] === undefined) delete elStubs[k]; else elStubs[k] = keep[k]; } }
+});
 test('[REGRESSION] ARQC: the Help table lists every scheme, as it is calculated', () => {
   const run = c => vm.runInContext(c, sandbox);
   const html = require('fs').readFileSync(require('path').join(__dirname, 'source.html'), 'utf8');

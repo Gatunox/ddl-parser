@@ -1490,6 +1490,7 @@ table.ddl-doc-tbl { table-layout: fixed; border-collapse: collapse; font-family:
 .arq-grid { display: grid; grid-template-columns: 1.7fr 1.1fr 72px max-content; gap: 8px; padding: 8px 10px 0; }
 .arq-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-dim); min-width: 0; }
 .arq-grid .me-inp, .arq-tbl .me-inp { width: 100%; max-width: none; box-sizing: border-box; font-family: var(--font-mono); }
+.arq-kcv { margin-left: 8px; font-family: var(--font-mono); color: var(--text); }
 .arq-secret:not(:focus) { -webkit-text-security: disc; }
 .arq-res { padding: 4px 10px 10px; }
 .arq-verdict { display: flex; align-items: center; gap: 10px; font-weight: 600; min-height: 30px; }
@@ -23849,7 +23850,7 @@ function initTreePaneResizer() {
 // ============================================================
 // APP INFO
 // ============================================================
-const APP_VERSION  = '1.76.1.1';
+const APP_VERSION  = '1.76.1.2';
 const FEEDBACK_EMAIL = 'ddl-parser@gu2.dev';
 
 function openFeedbackMail(type) {
@@ -25065,7 +25066,7 @@ function openArqc() {
     + _ARQC_SCHEMES.map(s => `<option value="${s.id}"${s.id === det ? ' selected' : ''}>${esc(s.label)}</option>`).join('');
   document.getElementById('arqcBody').innerHTML =
     `<div class="arq-grid">
-      <label>Issuer master key (IMK-AC)${inp('arqcKey', '', true, '32 hex digits — use a test key')}</label>
+      <label><span>Issuer master key (IMK-AC)<span class="arq-kcv" id="arqcKcv"></span></span>${inp('arqcKey', '', true, '32 hex digits — use a test key')}</label>
       <label>PAN${inp('arqcPan', c.pan, _maskScreenOn())}</label>
       <label>Seq. number${inp('arqcPsn', c.psn)}</label>
       <label><span id="arqcSchemeLbl">Scheme</span><select id="arqcScheme" class="me-inp" onchange="_arqcRun()">${opts}</select></label>
@@ -25093,10 +25094,14 @@ function _arqcIadEdit() {
 const _arqcLabel = id => _ARQC_SCHEMES.find(s => s.id === id)?.label || '';
 // The result, always the same rows: a value not known yet is a dash, so the
 // window keeps its size while the data changes. Asked 2026-12-04.
+// The key check value sits beside the key's label, shown once the key is whole,
+// so a mistyped key is seen before anything else. Asked 2026-12-08.
+const _arqcKcv = imk => /^[0-9A-F]{32}$/.test(imk) ? _arrToHex(_tdes(_tdesKey(_hexToArr(imk)), [0,0,0,0,0,0,0,0])).slice(0, 6) : '';
 function _arqcShow(q, cls, verdict, extra, v) {
-  const kcv = /^[0-9A-F]{32}$/.test(q.imk) ? _arrToHex(_tdes(_tdesKey(_hexToArr(q.imk)), [0,0,0,0,0,0,0,0])).slice(0, 6) : '';
+  const kcv = _arqcKcv(q.imk), kEl = document.getElementById('arqcKcv');
+  if (kEl) kEl.textContent = kcv ? `KCV: ${kcv}` : '';
   const rows = [['9F10 says', _arqcLabel(_arqcDetect(q.tags['9F10'])) || 'no scheme known here'], ['Received (9F26)', q.tags['9F26']],
-    ['Calculated', v.arqc], ['Key check value', kcv], ['Card key', v.card], ['Session key', v.session], ['Padding', v.pad], ['Data signed', v.data]];
+    ['Calculated', v.arqc], ['Card key', v.card], ['Session key', v.session], ['Padding', v.pad], ['Data signed', v.data]];
   document.getElementById('arqcRes').innerHTML = `<div class="arq-verdict ${cls}">${esc(verdict)}${extra}</div>`
     + rows.map(([k, x]) => `<div class="arq-line${k === 'Data signed' ? ' arq-data' : ''}"><span>${k}</span><code>${x ? esc(x) : '—'}</code></div>`).join('');
 }
@@ -47351,7 +47356,7 @@ function _meSave() {
               <li><strong>SEG-MAP</strong> — for segmented files, type a segment map (hex or bits) and press ▶ Parse to read only those segments</li>
               <li><strong>Trk</strong> checkbox — mark fields to compare across messages in <strong>⊞ Track Mode</strong></li>
               <li><strong>★ Save</strong> / <strong>⇆ Compare</strong> — keep this parse as a baseline, or compare it with a saved baseline or with another message of the log (see <em>Baselines</em>); <strong>Export</strong> — save parsed messages to a file</li>
-              <li><strong>Verify ARQC</strong> — shown when the message carries tag <code>9F26</code>, in the EMV TLV block or a class's DE 55. Type the issuer master key (IMK-AC); the PAN, its sequence number and the tags come from the message and can be edited. The cryptogram is recalculated and compared: <i>MATCH</i> or <i>NO MATCH</i>, with the keys and data it used. The scheme is read from <code>9F10</code>: Visa CVN 10, 18 and 22, M/Chip CVN 10, 11, 14 and 15 (hex), Interac. With another, or a <i>NO MATCH</i>, <strong>Find the scheme</strong> tries them all and selects the one that gives the received value. The key is never saved or sent — use a test key
+              <li><strong>Verify ARQC</strong> — shown when the message carries tag <code>9F26</code>, in the EMV TLV block or a class's DE 55. Type the issuer master key (IMK-AC) — its KCV shows beside the label once it has 32 hex digits; the PAN, its sequence number and the tags come from the message and can be edited. The cryptogram is recalculated and compared: <i>MATCH</i> or <i>NO MATCH</i>, with the keys and data it used. The scheme is read from <code>9F10</code>: Visa CVN 10, 18 and 22, M/Chip CVN 10, 11, 14 and 15 (hex), Interac. With another, or a <i>NO MATCH</i>, <strong>Find the scheme</strong> tries them all and selects the one that gives the received value. The key is never saved or sent — use a test key
                 <table class="hlp-tbl" id="hlpArqc"><thead><tr><th>Scheme</th><th>Session key</th><th>From 9F10</th><th>Padding</th></tr></thead><tbody>
                   <tr><td>Visa CVN 10</td><td>none</td><td>4 bytes (CVR)</td><td>zeros</td></tr>
                   <tr><td>Visa CVN 18 / 22</td><td>ATC</td><td>all of it</td><td>80, zeros</td></tr>

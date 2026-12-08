@@ -147,7 +147,8 @@ bytes and reports the combination — for a scheme whose rules are not public
 (D-PAS, Amex).
 
 The key exists only in the dialog's input: not in the settings, storage, a bundle
-or an export. Closing the dialog clears it.
+or an export. Closing the dialog clears it. Once it has 32 hex digits its check
+value (KCV: 3DES of eight zero bytes, first three bytes) shows beside its label.
 
 ### 4.2 Spec-level attributes
 

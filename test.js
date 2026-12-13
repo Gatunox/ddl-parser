@@ -22525,10 +22525,12 @@ test('[REGRESSION] Baselines: the selected one is renamed with ✎ in the list, 
     const items = list.innerHTML.split(/class="bl-item[ "]/).slice(1);
     assert.ok(/<button class="bl-edit" title="Rename" onclick="event\.stopPropagation\(\);blRenameSelected\(\)">✎<\/button>/.test(items[0]),
       'the selected baseline has no ✎, or clicking it would select the row again');
-    assert.ok(!/bl-edit/.test(items[1]), 'a baseline not selected offers ✎');
+    assert.ok(/<button class="bl-edit" title="Tags" onclick="event\.stopPropagation\(\);blRetagSelected\(\)">/.test(items[0]),
+      'the selected baseline has no tag button beside ✎');
+    assert.ok(!/bl-edit/.test(items[1]), 'a baseline not selected offers ✎ or tags');
     assert.ok(/<div class="bl-item-name">STM #1<\/div>/.test(items[0]), 'the ✎ sits inside the name, so copying the name would copy it too');
   } finally { run(`_blSel = ${JSON.stringify(was)}`); }
-  assert.ok(!/blRenameSelected\(\)">Rename</.test(psFnSource('blRenderRight')), 'the header still has its own Rename button');
+  assert.ok(!/blRenameSelected|blRetagSelected/.test(psFnSource('blRenderRight')), 'the header still has its own Rename or Tags button');
 
   // The split: a share of the pane, each half keeping 150px; too narrow, the middle.
   const clamp = (p, w) => run(`_blSplitClamp(${p}, ${w})`);

@@ -1967,12 +1967,14 @@ input[type="text"]:focus { border-color: var(--accent); }
 .bl-item.is-dim:hover { opacity: 0.7; }
 .bl-item-name { font-family:var(--mono); font-size:var(--sz-mono); font-weight:700; color:var(--text);
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-/* The selected baseline is renamed from its own row. Asked 2026-12-13. */
+/* The selected baseline is renamed and tagged from its own row. Asked 2026-12-13. */
 .bl-item-head { display:flex; align-items:center; gap:6px; min-width:0; }
 .bl-item-head .bl-item-name { flex:1; min-width:0; }
 .bl-edit { flex:none; background:none; border:0; padding:0 2px; cursor:pointer; color:var(--text-dim);
   font-size:var(--sz-mono); line-height:1; }
 .bl-edit:hover { color:var(--accent); }
+/* Drawn, not an emoji: an emoji keeps its own colours and ignores the button's. */
+.bl-edit-ico { width:11px; height:11px; display:block; }
 .bl-item-sub { font-family:var(--mono); font-size:calc(var(--sz-mono) - 2px); color:var(--text-dim); }
 .bl-item-when { color:var(--text-very-dim); }
 .bl-item-tags { display:flex; flex-wrap:wrap; gap:3px; margin-top:3px; }
@@ -23863,7 +23865,7 @@ function initTreePaneResizer() {
 // ============================================================
 // APP INFO
 // ============================================================
-const APP_VERSION  = '1.76.2.1';
+const APP_VERSION  = '1.76.2.2';
 const FEEDBACK_EMAIL = 'ddl-parser@gu2.dev';
 
 function openFeedbackMail(type) {
@@ -26681,7 +26683,8 @@ function blRenderSidebar() {
       + ` title="${dim ? 'A different type code, DDL or parse spec — not comparable with what is parsed' : ''}"`
       + ` onclick="blSelect('${b.id}')">
       <div class="bl-item-head"><div class="bl-item-name">${_escHtml(b.name)}</div>${b.id === _blSel
-        ? `<button class="bl-edit" title="Rename" onclick="event.stopPropagation();blRenameSelected()">✎</button>` : ''}</div>
+        ? `<button class="bl-edit" title="Rename" onclick="event.stopPropagation();blRenameSelected()">✎</button>`
+        + `<button class="bl-edit" title="Tags" onclick="event.stopPropagation();blRetagSelected()"><svg class="bl-edit-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 2h6l6 6-6 6-6-6z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="5.5" cy="5.5" r="1.2" fill="currentColor"/></svg></button>` : ''}</div>
       <div class="bl-item-sub">${_escHtml(cls)}${b.recNo ? ' · #' + b.recNo : ''} · ${b.fields.length} fields · ${b.byteCount} bytes</div>
       <div class="bl-item-sub bl-item-when">${_escHtml(when)}</div>
       ${(b.tags || []).length ? `<div class="bl-item-tags">${b.tags.map(t => `<span class="bl-tag">${_escHtml(t)}</span>`).join('')}</div>` : ''}
@@ -26748,7 +26751,6 @@ function blRenderRight() {
       <span class="bl-title">${_escHtml(b.name)}</span>
       ${(b.tags || []).map(t => `<span class="bl-tag">${_escHtml(t)}</span>`).join('')}
       <span style="flex:1"></span>
-      ${b._msg ? '' : `<button class="btn" onclick="blRetagSelected()">Tags</button>`}
       <div style="position:relative;display:inline-flex">
         <button class="btn" id="blColCfgBtn" onclick="toggleBlColCfg()" title="Column visibility"
                 style="padding:0 6px">⚙</button>
@@ -47480,7 +47482,7 @@ function _meSave() {
             <ul style="padding-left:16px;margin:0">
               <li><strong>★ Save</strong> in Parse Results — give it a name and optional tags (comma separated)</li>
               <li><strong>⇆ Compare</strong> — appears with a parsed message: <em>With a saved baseline</em> when one of the same class, DDL and parse spec exists, and <em>With another message…</em> when the log has more than one (it asks which, and both must have been parsed the same way). Either opens the two side by side, fields lined up by name, with differing values marked</li>
-              <li><strong>★ Baseline Editor</strong> in the top bar — the saved list: view, compare, delete; ✎ beside the selected one renames it. Baselines that cannot be compared with the current parse are dimmed. Drag the rule between the two halves to widen one; a double-click puts it back in the middle</li>
+              <li><strong>★ Baseline Editor</strong> in the top bar — the saved list: view, compare, delete; ✎ beside the selected one renames it, the tag beside it edits its tags. Baselines that cannot be compared with the current parse are dimmed. Drag the rule between the two halves to widen one; a double-click puts it back in the middle</li>
             </ul>
           </div></div>
 

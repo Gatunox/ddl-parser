@@ -10,6 +10,7 @@ changes, corrections and decisions along the way, and why each was made.
 
 | Date | Change |
 |------|--------|
+| 2026-12-13 | **Baselines: tags from the list too.** A tag icon beside ✎ on the selected baseline edits its tags; the header's Tags button is gone, so both edits live on the baseline's own row. |
 | 2026-12-13 | **Prompts: the text field fills its dialog.** Every prompt that asks for a text (a baseline's name, a volume's, tags…) held its field at 120px: the app-wide text-input rule outweighed the dialog's own. The dialog's rule now wins, so the field takes the dialog's width. |
 | 2026-12-13 | **Baselines: rename from the list, and a movable split.** The selected baseline carries ✎ beside its name, which renames it; the header's Rename button is gone. The rule between the two halves, fixed at the middle since 2026-09-04, is now dragged: the left half's share is kept (`up_bl_split`), each half keeps 150px, and a double-click puts it back at 50%. |
 | 2026-12-08 | **Verify ARQC: the key check value beside the key.** Once the issuer master key has 32 hex digits, its KCV (3DES of eight zero bytes, first three bytes) shows beside the key's label, so a key typed or pasted wrong is seen at once; it left the result rows (§4.1b). |

@@ -22491,6 +22491,18 @@ test('[REGRESSION] ▶ Parse always parses — the cache never answers for the b
     'saving the Class Editor changes the answer and must drop the cached ones');
 });
 
+test('[REGRESSION] a prompt\'s text field fills its dialog, not the app-wide 120px', () => {
+  // .modal-input alone is (0,1,0); input[type="text"] is (0,1,1) and set every
+  // prompt's field to 120px — renaming a baseline among them. Reported 2026-12-13.
+  const src = fs.readFileSync('./source.html', 'utf8');
+  const m = src.match(/\n([^\n{}]*\.modal-input) \{([^}]*)\}/);
+  assert.ok(m && /width: 100%;/.test(m[2]), 'the prompt field does not ask for the full width');
+  const sel = m[1].trim(), classes = (sel.match(/\.[\w-]+/g) || []).length + (sel.match(/\[[^\]]+\]/g) || []).length;
+  assert.ok(classes >= 2, `"${sel}" loses to input[type="text"], which holds the field at 120px`);
+  assert.ok(/<input class="modal-input" id="modalInput"/.test(src) && /id="modalBox"[^>]*class="modal-box"|class="modal-box"[^>]*id="modalBox"/.test(src),
+    'the field is not inside the box its rule names');
+});
+
 test('[REGRESSION] Baselines: the selected one is renamed with ✎ in the list, and the middle rule is dragged', () => {
   // Asked 2026-12-13: a pencil on the selected baseline, and the split between
   // the two halves movable (it had been fixed at half since 2026-09-04).

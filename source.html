@@ -2682,7 +2682,10 @@ td.c-err  { color: var(--accent2); }
 .modal-label {
   font-size: inherit; color: var(--text); font-weight: 600;
 }
-.modal-input {
+/* Named under its box: the class alone loses to the app-wide input[type="text"]
+   rule, (0,1,1) against (0,1,0), which held every prompt's field at 120px.
+   Reported 2026-12-13. */
+.modal-box .modal-input {
   background: var(--bg-input);
   color: var(--text);
   border: var(--bw-ctl) solid var(--border);
@@ -2693,7 +2696,7 @@ td.c-err  { color: var(--accent2); }
   width: 100%;
   user-select: text;
 }
-.modal-input:focus { border-color: var(--accent); }
+.modal-box .modal-input:focus { border-color: var(--accent); }
 .modal-btns {
   display: flex; justify-content: flex-end; gap: 8px;
 }
@@ -23860,7 +23863,7 @@ function initTreePaneResizer() {
 // ============================================================
 // APP INFO
 // ============================================================
-const APP_VERSION  = '1.76.2.0';
+const APP_VERSION  = '1.76.2.1';
 const FEEDBACK_EMAIL = 'ddl-parser@gu2.dev';
 
 function openFeedbackMail(type) {

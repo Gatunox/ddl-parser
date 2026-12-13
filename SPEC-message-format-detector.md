@@ -2736,6 +2736,7 @@ class: its parse spec run in reverse, each block writing what it would read.
 | `up_me_ps_fmt` | Parse-spec **Format** shape — `compact` (one line per block) or `expanded` (one line per attribute). A reading preference, so it persists. Every spec opens in this shape; changing it is not an edit and asks for no Save. |
 | `up_me_sidebar_w` | Class Editor Entities column width |
 | `up_bl_colvis` | Baselines table hidden columns. One entry per column PAIR — a column is the same column on both sides, so hiding it hides both halves and the mirrored layouts stay symmetric |
+| `up_bl_split` | Baselines: the share of the pane, in percent, the left half takes — set by dragging the rule between the halves, 50 by default and after a double-click. Each half keeps at least 150px |
 | `up_bl_sidebar_collapsed` | Whether the Baselines Saved list is collapsed to a rail |
 | `up_bl_col_w` | Baselines table column widths. The view table and the compare table's left half share keys (`l-…`) — the compare table is the view table twice, mirrored — while the right half keeps its own (`r-…`), so dragging one side never moves the other |
 | `up_bl_sidebar_w` | Baselines Saved-list column width. Shares the Class Editor's resizer table and drag handler — one gutter implementation, one saved-width restore |

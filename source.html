@@ -1967,6 +1967,12 @@ input[type="text"]:focus { border-color: var(--accent); }
 .bl-item.is-dim:hover { opacity: 0.7; }
 .bl-item-name { font-family:var(--mono); font-size:var(--sz-mono); font-weight:700; color:var(--text);
   overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* The selected baseline is renamed from its own row. Asked 2026-12-13. */
+.bl-item-head { display:flex; align-items:center; gap:6px; min-width:0; }
+.bl-item-head .bl-item-name { flex:1; min-width:0; }
+.bl-edit { flex:none; background:none; border:0; padding:0 2px; cursor:pointer; color:var(--text-dim);
+  font-size:var(--sz-mono); line-height:1; }
+.bl-edit:hover { color:var(--accent); }
 .bl-item-sub { font-family:var(--mono); font-size:calc(var(--sz-mono) - 2px); color:var(--text-dim); }
 .bl-item-when { color:var(--text-very-dim); }
 .bl-item-tags { display:flex; flex-wrap:wrap; gap:3px; margin-top:3px; }
@@ -1988,10 +1994,10 @@ input[type="text"]:focus { border-color: var(--accent); }
   margin: var(--gap) var(--gap) var(--gap) 0; }
 .bl-pane-body { flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden; }
 .bl-scroll { flex:1; min-height:0; overflow:auto; }
-/* Two halves, each an exact half. There is no gutter to drag: the split is
-   always down the middle, and a table that outgrows its half scrolls INSIDE it —
-   the same relationship the parse table has with the Parse Results panel.
-   Requested 2026-09-04. */
+/* Two halves split by a rule that is dragged (double-click: back to the middle),
+   and a table that outgrows its half scrolls INSIDE it — the same relationship
+   the parse table has with the Parse Results panel. Requested 2026-09-04;
+   the rule moves since 2026-12-13. */
 /* The same geometry as .bl-split below, so each side's facts sit over its own
    table half — and each clips rather than running past the rule. */
 .bl-sides { display:flex; align-items:stretch; flex-shrink:0; font-family:var(--mono);
@@ -2000,7 +2006,7 @@ input[type="text"]:focus { border-color: var(--accent); }
 /* Each half pushed against the rule, so the two labels meet there and the facts
    read outward — the same shape the VALUE columns have in the table below.
    Requested 2026-09-04. */
-.bl-side { flex:0 0 calc(50% - 5px); width:calc(50% - 5px); min-width:0;
+.bl-side { flex:0 0 calc(var(--bl-l, 50%) - 5px); width:calc(var(--bl-l, 50%) - 5px); min-width:0;
   display:flex; align-items:center; gap:6px; padding:2px 8px;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text-dim); }
 /* The facts sit at the OUTER edge of their half and the label at the inner one,
@@ -2016,7 +2022,11 @@ input[type="text"]:focus { border-color: var(--accent); }
 .bl-sides .bl-rule { border:0; background:none; }
 
 .bl-split { flex:1; min-height:0; display:flex; align-items:stretch; }
-.bl-half  { flex:0 0 calc(50% - 5px); width:calc(50% - 5px); min-width:0; overflow:auto; }
+.bl-half  { flex:0 0 calc(var(--bl-l, 50%) - 5px); width:calc(var(--bl-l, 50%) - 5px); min-width:0; overflow:auto; }
+/* The left half takes the share the rule was dragged to; the right one the rest. */
+#bl-half-r, .bl-side-r { flex:1 1 0; width:auto; }
+.bl-split > .bl-rule { cursor:var(--cur-col); }
+.bl-split > .bl-rule:hover, .bl-split > .bl-rule.dragging { background:var(--resizer-bg); }
 .bl-rule  { flex:0 0 10px; background:var(--surface-subhead);
   border-left: var(--bw) solid var(--border); border-right: var(--bw) solid var(--border); }
 
@@ -23850,7 +23860,7 @@ function initTreePaneResizer() {
 // ============================================================
 // APP INFO
 // ============================================================
-const APP_VERSION  = '1.76.1.3';
+const APP_VERSION  = '1.76.2.0';
 const FEEDBACK_EMAIL = 'ddl-parser@gu2.dev';
 
 function openFeedbackMail(type) {
@@ -26667,7 +26677,8 @@ function blRenderSidebar() {
     return `<div class="bl-item${b.id === _blSel ? ' is-sel' : ''}${dim ? ' is-dim' : ''}"`
       + ` title="${dim ? 'A different type code, DDL or parse spec — not comparable with what is parsed' : ''}"`
       + ` onclick="blSelect('${b.id}')">
-      <div class="bl-item-name">${_escHtml(b.name)}</div>
+      <div class="bl-item-head"><div class="bl-item-name">${_escHtml(b.name)}</div>${b.id === _blSel
+        ? `<button class="bl-edit" title="Rename" onclick="event.stopPropagation();blRenameSelected()">✎</button>` : ''}</div>
       <div class="bl-item-sub">${_escHtml(cls)}${b.recNo ? ' · #' + b.recNo : ''} · ${b.fields.length} fields · ${b.byteCount} bytes</div>
       <div class="bl-item-sub bl-item-when">${_escHtml(when)}</div>
       ${(b.tags || []).length ? `<div class="bl-item-tags">${b.tags.map(t => `<span class="bl-tag">${_escHtml(t)}</span>`).join('')}</div>` : ''}
@@ -26734,8 +26745,7 @@ function blRenderRight() {
       <span class="bl-title">${_escHtml(b.name)}</span>
       ${(b.tags || []).map(t => `<span class="bl-tag">${_escHtml(t)}</span>`).join('')}
       <span style="flex:1"></span>
-      ${b._msg ? '' : `<button class="btn" onclick="blRenameSelected()">Rename</button>
-      <button class="btn" onclick="blRetagSelected()">Tags</button>`}
+      ${b._msg ? '' : `<button class="btn" onclick="blRetagSelected()">Tags</button>`}
       <div style="position:relative;display:inline-flex">
         <button class="btn" id="blColCfgBtn" onclick="toggleBlColCfg()" title="Column visibility"
                 style="padding:0 6px">⚙</button>
@@ -26779,6 +26789,60 @@ function blRenderRight() {
   if (typeof _meInitColHighlight === 'function') { _meInitColHighlight('#bl-half-l table'); _meInitColHighlight('#bl-half-r table'); }
   _blInitFitOnDblClick();
   _blInitScrollSync();
+  _blSplitWire();
+  _blSplitApply(_blSplitGet());
+}
+
+// The rule between the two halves is dragged to give one side more room. The
+// split is a share of the pane, kept across sessions; a double-click puts it
+// back in the middle. Asked 2026-12-13 — it had been fixed at half since 2026-09-04.
+const _BL_SPLIT_MIN = 150;   // px each half keeps
+function _blSplitGet() {
+  try { const v = parseFloat(localStorage.getItem('up_bl_split')); return v > 0 && v < 100 ? v : 50; } catch(e) { return 50; }
+}
+function _blSplitClamp(pct, w) {
+  if (!(w > 2 * _BL_SPLIT_MIN + 10)) return 50;
+  const lo = (_BL_SPLIT_MIN + 5) / w * 100;
+  return Math.min(100 - lo, Math.max(lo, pct));
+}
+function _blSplitApply(pct) {
+  const host = document.querySelector('#bl-right'), split = host?.querySelector('.bl-split');
+  if (!host) return 50;
+  const v = split ? _blSplitClamp(pct, split.getBoundingClientRect().width) : pct;
+  host.style.setProperty('--bl-l', v + '%');
+  return v;
+}
+let _blSplitWired = false;
+function _blSplitWire() {
+  if (_blSplitWired) return;
+  _blSplitWired = true;
+  let drag = null;   // { rule, left, w, pct }
+  const save = pct => { try { localStorage.setItem('up_bl_split', String(pct)); } catch(e) {} };
+  const end = () => {
+    if (!drag) return;
+    drag.rule.classList.remove('dragging');
+    document.body.style.cursor = ''; document.body.style.userSelect = '';
+    save(drag.pct); drag = null;
+  };
+  document.addEventListener('mousedown', e => {
+    const rule = e.target.closest?.('#bl-right .bl-split > .bl-rule');
+    if (!rule || e.button !== 0) return;
+    const r = rule.parentElement.getBoundingClientRect();
+    drag = { rule, left: r.left, w: r.width, pct: _blSplitGet() };
+    rule.classList.add('dragging');
+    document.body.style.cursor = 'var(--cur-col)'; document.body.style.userSelect = 'none';
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', e => {
+    if (!drag) return;
+    if (!(e.buttons & 1)) { end(); return; }
+    drag.pct = _blSplitApply((e.clientX - drag.left) / drag.w * 100);
+  });
+  document.addEventListener('mouseup', end);
+  document.addEventListener('dblclick', e => {
+    if (!e.target.closest?.('#bl-right .bl-split > .bl-rule')) return;
+    save(_blSplitApply(50));
+  });
 }
 
 // Fields and tokens as ONE list, because the comparison has to align them
@@ -47413,7 +47477,7 @@ function _meSave() {
             <ul style="padding-left:16px;margin:0">
               <li><strong>★ Save</strong> in Parse Results — give it a name and optional tags (comma separated)</li>
               <li><strong>⇆ Compare</strong> — appears with a parsed message: <em>With a saved baseline</em> when one of the same class, DDL and parse spec exists, and <em>With another message…</em> when the log has more than one (it asks which, and both must have been parsed the same way). Either opens the two side by side, fields lined up by name, with differing values marked</li>
-              <li><strong>★ Baseline Editor</strong> in the top bar — the saved list: view, compare, delete. Baselines that cannot be compared with the current parse are dimmed</li>
+              <li><strong>★ Baseline Editor</strong> in the top bar — the saved list: view, compare, delete; ✎ beside the selected one renames it. Baselines that cannot be compared with the current parse are dimmed. Drag the rule between the two halves to widen one; a double-click puts it back in the middle</li>
             </ul>
           </div></div>
 

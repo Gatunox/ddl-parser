@@ -22491,6 +22491,53 @@ test('[REGRESSION] ▶ Parse always parses — the cache never answers for the b
     'saving the Class Editor changes the answer and must drop the cached ones');
 });
 
+test('[REGRESSION] Baselines: the selected one is renamed with ✎ in the list, and the middle rule is dragged', () => {
+  // Asked 2026-12-13: a pencil on the selected baseline, and the split between
+  // the two halves movable (it had been fixed at half since 2026-09-04).
+  const run = c => vm.runInContext(c, sandbox);
+  const withFn = (name, fn, body) => {
+    sandbox.__orig = run(name); sandbox.__repl = fn;
+    run(`${name} = __repl`);
+    try { return body(); } finally { run(`${name} = __orig`); }
+  };
+  const withEl = (id, el, body) => {
+    const was = elStubs[id]; elStubs[id] = el;
+    try { return body(); } finally { if (was === undefined) delete elStubs[id]; else elStubs[id] = was; }
+  };
+  const list = { innerHTML: '' };
+  const bls = [{ id: 'b1', name: 'STM #1', tags: [], fields: [], byteCount: 9 }, { id: 'b2', name: 'STM #2', tags: [], fields: [], byteCount: 9 }];
+  const was = run('_blSel');
+  try {
+    run('_blSel = "b1"');
+    withEl('bl-list', list, () => withFn('_blAll', () => bls, () => run('blRenderSidebar')()));
+    const items = list.innerHTML.split(/class="bl-item[ "]/).slice(1);
+    assert.ok(/<button class="bl-edit" title="Rename" onclick="event\.stopPropagation\(\);blRenameSelected\(\)">✎<\/button>/.test(items[0]),
+      'the selected baseline has no ✎, or clicking it would select the row again');
+    assert.ok(!/bl-edit/.test(items[1]), 'a baseline not selected offers ✎');
+    assert.ok(/<div class="bl-item-name">STM #1<\/div>/.test(items[0]), 'the ✎ sits inside the name, so copying the name would copy it too');
+  } finally { run(`_blSel = ${JSON.stringify(was)}`); }
+  assert.ok(!/blRenameSelected\(\)">Rename</.test(psFnSource('blRenderRight')), 'the header still has its own Rename button');
+
+  // The split: a share of the pane, each half keeping 150px; too narrow, the middle.
+  const clamp = (p, w) => run(`_blSplitClamp(${p}, ${w})`);
+  eq(clamp(30, 1000), 30, 'a share inside the bounds moves');
+  eq(clamp(5, 1000), 15.5, 'the left half keeps 150px');
+  eq(clamp(98, 1000), 84.5, 'the right half keeps 150px');
+  eq(clamp(30, 250), 50, 'a pane too narrow for two halves splits in the middle');
+  const store = sandbox.localStorage, saved = store.getItem('up_bl_split');
+  try {
+    for (const [v, want] of [[null, 50], ['abc', 50], ['0', 50], ['100', 50], ['62.5', 62.5]]) {
+      if (v == null) store.removeItem('up_bl_split'); else store.setItem('up_bl_split', v);
+      eq(run('_blSplitGet()'), want, `the saved split "${v}" reads wrong`);
+    }
+  } finally { if (saved == null) store.removeItem('up_bl_split'); else store.setItem('up_bl_split', saved); }
+  const wire = psFnSource('_blSplitWire');
+  assert.ok(/closest\?\.\('#bl-right \.bl-split > \.bl-rule'\)/.test(wire), 'the drag does not start on the middle rule');
+  assert.ok(/save\(_blSplitApply\(50\)\)/.test(wire), 'a double-click does not put it back in the middle');
+  assert.ok(/if \(!\(e\.buttons & 1\)\) \{ end\(\); return; \}/.test(wire), 'a release outside the window leaves the drag armed');
+  assert.ok(/_blSplitWire\(\);\s*_blSplitApply\(_blSplitGet\(\)\);/.test(psFnSource('blRenderRight')), 'a render does not restore the saved split');
+});
+
 test('baselines: the metadata says which side each fact belongs to', () => {
   // One bar over two halves, describing only the baseline and saying so
   // nowhere — and the three values it led with (type code, parse spec, DDL) are
@@ -22522,7 +22569,8 @@ test('baselines: the metadata says which side each fact belongs to', () => {
     'and a baseline is dated by when it was SAVED, a record by when it was written');
 
   // Neither half may run past the rule into the other.
-  assert.ok(/\.bl-side \{ flex:0 0 calc\(50% - 5px\); width:calc\(50% - 5px\); min-width:0;/.test(src),
+  assert.ok(/\.bl-side \{ flex:0 0 calc\(var\(--bl-l, 50%\) - 5px\); width:calc\(var\(--bl-l, 50%\) - 5px\); min-width:0;/.test(src)
+    && /#bl-half-r, \.bl-side-r \{ flex:1 1 0; width:auto; \}/.test(src),
     'the halves are the same geometry the table uses');
   // Facts to the OUTER edge of each half, labels to the inner one, so the two
   // labels meet in the middle and each side's facts read from the pane's edge
@@ -22548,22 +22596,19 @@ test('baselines: the metadata says which side each fact belongs to', () => {
     'and each clips rather than overflowing its half');
 });
 
-test('baselines: two half tables, split down the middle, scrolling on their own', () => {
+test('baselines: two half tables, split by a rule, scrolling on their own', () => {
   // One wide table meant widening a column on the left shoved the right half
   // around, and its only horizontal scrollbar was the whole pane's. Two tables
   // now, each an exact half with no gutter to drag: a table that outgrows its
   // half scrolls INSIDE it, the way the parse table does inside Parse Results.
   // Requested 2026-09-04.
   const src = fs.readFileSync('./source.html', 'utf8');
-  assert.ok(/\.bl-half  \{ flex:0 0 calc\(50% - 5px\); width:calc\(50% - 5px\); min-width:0; overflow:auto; \}/.test(src),
-    'each half is exactly half, and scrolls itself');
-  // The rule between the halves is a plain div: no resizer class, no handle,
-  // nothing to drag. The split is always down the middle. (bl-splitter is the
-  // Saved list's own gutter, which IS draggable and is a different thing.)
-  assert.ok(/<div class="bl-rule"><\/div>/.test(psFnSource('_blTableHtml')),
-    'the split is a plain rule, not a gutter');
-  assert.ok(/\.bl-rule  \{ flex:0 0 10px;/.test(src) && !/bl-rule[^{]*resizer/.test(src),
-    'and nothing makes it draggable');
+  // The left half takes the share the rule was dragged to (2026-12-13), the
+  // right the rest; each scrolls itself.
+  assert.ok(/\.bl-half  \{ flex:0 0 calc\(var\(--bl-l, 50%\) - 5px\); width:calc\(var\(--bl-l, 50%\) - 5px\); min-width:0; overflow:auto; \}/.test(src),
+    'each half is its share, and scrolls itself');
+  assert.ok(/<div class="bl-rule"><\/div>/.test(psFnSource('_blTableHtml')), 'the rule sits between the halves');
+  assert.ok(/\.bl-rule  \{ flex:0 0 10px;/.test(src), 'and keeps its width');
   const fn = psFnSource('_blTableHtml');
   assert.ok(/id="bl-half-\$\{side\}"/.test(fn), 'each half is its own scroll box');
   assert.ok((fn.match(/halfTable\('[lr]'\)/g) || []).length === 2, 'one table per side');
